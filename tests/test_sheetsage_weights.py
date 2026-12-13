@@ -120,3 +120,64 @@ def test_pinned_download_checks_digest(monkeypatch, tmp_path):
     item, = download.plan(repo, {name: str(tmp_path / "weights")}, rev)
     assert len(rev) == 40 and len(item.sha256) == 64
     assert item.sha256 == constants.AUX_DIGESTS[repo, name]
+
+
+def full_file(path, name):
+    marker, shape, extra = {
+        "SheetSage2": ("adapter.layers.0.attn.query_proj.lora_A.weight", [64, 1024], "token_embedding.weight"),
+        "MERT2": ("layers.23.attn.key_proj.weight", [1024, 1024], "feature_extractor.mel_mean"),
+    }[name]
+    header = {marker: {"dtype": "F32", "shape": shape, "data_offsets": [0, 4]}, extra: {"data_offsets": [4, 8]}}
+    encoded = json.dumps(header).encode()
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(struct.pack("<Q", len(encoded)) + encoded + bytes(8))
+
+
+def test_full_pair_local_offline_and_cache_identity(tmp_path, monkeypatch):
+    from ace_music_flash.sheetsage.runtime import stamp
+
+    monkeypatch.setenv(paths.ENV_ROOT, str(tmp_path))
+    settings = {"download": "off", "score_model": constants.SCORE_MODELS[1]}
+    files = [tmp_path / name / constants.WEIGHTS_NAME for _, name in constants.SHEET_PARTS]
+    with pytest.raises(FileNotFoundError) as error:
+        download.ensure_sheetsage(settings)
+    for (repo, name), path in zip(constants.SHEET_PARTS, files):
+        assert constants.AUX_REVISIONS[repo] in str(error.value)
+        assert len(constants.AUX_DIGESTS[repo, constants.WEIGHTS_NAME]) == 64
+        full_file(path, name)
+    pair = download.ensure_sheetsage(settings)
+    assert pair == tuple(map(str, files))
+    key = stamp(pair)
+    files[1].write_bytes(b"bad")
+    assert stamp(pair) != key
+    with pytest.raises(ValueError, match="MERT2"):
+        download.ensure_sheetsage(settings)
+
+
+def test_full_download_only_missing_part(tmp_path, monkeypatch):
+    monkeypatch.setenv(paths.ENV_ROOT, str(tmp_path))
+    full_file(tmp_path / "MERT2" / constants.WEIGHTS_NAME, "MERT2")
+    calls = []
+    monkeypatch.setattr(download, "fetch", lambda repo, files, *args: calls.append((repo, files)))
+    pair = download.full_sheetsage({})
+    assert calls == [(constants.SHEET_REPO, {constants.WEIGHTS_NAME: pair[0]})]
+    assert pair[0] == str(tmp_path / "SheetSage2" / constants.WEIGHTS_NAME)
+
+
+def test_sheet_merge_uses_b_times_a_and_tied_embedding(monkeypatch):
+    torch = pytest.importorskip("torch")
+    from ace_music_flash.sheetsage import model
+
+    monkeypatch.setattr(model.network, "BLOCKS", 1)
+    monkeypatch.setattr(model.network, "WIDTH", 2)
+    adapter = {"token_embedding.weight": torch.ones(3, 2)}
+    encoder = {}
+    for projection in ("key", "query", "value", "out"):
+        stem = f"layers.0.attn.{projection}_proj"
+        adapter[f"adapter.{stem}.lora_A.weight"] = torch.ones(64, 2)
+        adapter[f"adapter.{stem}.lora_B.weight"] = torch.ones(2, 64)
+        encoder[stem + ".weight"] = torch.eye(2)
+    merged = model.merge(adapter, encoder)
+    assert merged["output_projection.weight"] is adapter["token_embedding.weight"]
+    assert torch.equal(merged["encoder.layers.0.attn.out_proj.weight"], torch.eye(2) + 128)
+    assert not any(key.startswith("adapter.") for key in merged)

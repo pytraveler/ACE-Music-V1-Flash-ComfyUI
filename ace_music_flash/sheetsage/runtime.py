@@ -30,8 +30,10 @@ _STATE = {"key": None, "net": None}
 _RESULTS = collections.OrderedDict()
 
 
-def stamp(path: str) -> tuple:
+def stamp(path) -> tuple:
     """A weights file's identity for caching: a rewritten file is a different file."""
+    if isinstance(path, tuple):
+        return tuple(stamp(part) for part in path)
     info = os.stat(path)
     return (os.path.normcase(os.path.abspath(path)), info.st_size, info.st_mtime_ns)
 
@@ -75,7 +77,7 @@ def _free_bytes(device) -> int:
         return 1 << 62
 
 
-def _make_room(device) -> None:
+def _make_room(device, needed=ROOM_BYTES) -> None:
     """Room on the card for the model, taken only when it is short: first ComfyUI's models, then the cached GGUF.
 
     A card with room to spare keeps everything where it is, so a cover made
@@ -83,7 +85,7 @@ def _make_room(device) -> None:
     """
     if getattr(device, "type", "cpu") != "cuda":
         return
-    if _free_bytes(device) >= ROOM_BYTES:
+    if _free_bytes(device) >= needed:
         return
     try:
         import comfy.model_management as mm
@@ -97,7 +99,7 @@ def _make_room(device) -> None:
         from ..vocals import runtime as vocals_runtime
 
         for name, keeper in (("Mel-Band RoFormer", vocals_runtime), ("GGUF", llm)):
-            if _free_bytes(device) >= ROOM_BYTES:
+            if _free_bytes(device) >= needed:
                 break
             if keeper.is_loaded():
                 log.info("[ace_music_flash.sheetsage] unloading the kept %s model to make room", name)
@@ -106,21 +108,24 @@ def _make_room(device) -> None:
         log.debug("[ace_music_flash.sheetsage] the pack's other models left in place", exc_info=True)
 
 
-def acquire(path: str, device, progress=None):
+def acquire(path, device, progress=None):
     """The network for this weights file on this device, loading it when it is not already."""
     key = (stamp(path), str(device))
     with _LOCK:
         if _STATE["key"] == key and _STATE["net"] is not None:
             return _STATE["net"]
         unload()
-        _make_room(device)
+        if isinstance(path, tuple):
+            _make_room(device, 2 * ROOM_BYTES)
+        else:
+            _make_room(device)
         if progress is not None:
             progress.text("Loading SheetSage2", force=True)
         from . import model
 
         net = model.load(path, device)
         _STATE.update(key=key, net=net)
-        log.info("[ace_music_flash.sheetsage] loaded %s on %s", os.path.basename(path), device)
+        log.info("[ace_music_flash.sheetsage] loaded %s on %s", "SheetSage2 + MERT2 FP32" if isinstance(path, tuple) else os.path.basename(path), device)
         return net
 
 
@@ -141,7 +146,7 @@ def remember(key, result) -> None:
             _RESULTS.popitem(last=False)
 
 
-def transcribe(path: str, device, waveform, rate: int, key, progress=None, cancelled=None,
+def transcribe(path, device, waveform, rate: int, key, progress=None, cancelled=None,
                length=None, carry: bool = True) -> dict:
     """A recording's events and tokens, from the cache when this key has been heard before.
 

@@ -8,7 +8,7 @@ import re
 import logging
 
 from . import edits, languages
-from .constants import CATEGORY, DEFAULTS, MAX_SEED, OPTIONS_TYPE, WRITER_AUTO
+from .constants import CATEGORY, DEFAULTS, MAX_SEED, OPTIONS_TYPE, SCORE_MODELS, WRITER_AUTO
 from .progress import Band, NodeProgress, announce, interrupted, refuse, translate_interrupt
 
 log = logging.getLogger(__name__)
@@ -74,7 +74,7 @@ LYRICS_EDIT_TOOLTIP = (
 
 OTHER_TRACK_SCORE = (
     "The edited score on this node was made for another recording, for the other 'mode', or "
-    "for another 'listen'. It was left out and this recording was transcribed anew; open "
+    "for another 'listen' or 'score_model'. It was left out and this recording was transcribed anew; open "
     "'Edit score...' to edit the new score, or press 'Reset score'."
 )
 OTHER_TRACK_LYRICS = (
@@ -226,12 +226,14 @@ def _listening(choice: str) -> tuple:
     return vocab.WINDOW_SECONDS, True
 
 
-def _listen_mark(choice: str):
+def _listen_mark(choice: str, score_model=SCORE_MODELS[0]):
     """What the way of listening adds to a score's mark: nothing at all when it is the usual one.
 
     A score edited before there was a choice carries a mark made of the
     recording and the mode alone, and it has to go on matching.
     """
+    if score_model != SCORE_MODELS[0]:
+        return choice + "/" + score_model
     return None if choice == LISTEN_CHOICES[0] else choice
 
 
@@ -305,7 +307,7 @@ class Transcribe:
     DESCRIPTION = (
         "Connect score_abc, lyrics and seconds to ACE Flash Generate Song and give the cover a new caption. "
         "Edit the lyrics or enable recognition for vocals. The original audio stays local. "
-        "SheetSage2 weights are for non-commercial use (CC BY-NC 4.0, 1.29 GiB)."
+        "SheetSage2 weights are for non-commercial use (CC BY-NC 4.0)."
     )
     OUTPUT_NODE = True
 
@@ -331,6 +333,10 @@ class Transcribe:
                 "second_hearing": ("BOOLEAN", {"default": False, "tooltip": SECOND_HEARING_TOOLTIP}),
                 "align_lyrics": ("BOOLEAN", {"default": False, "tooltip":
                     "Time the final lyrics with Qwen3-ForcedAligner (1.71 GiB). Also works with manual lyrics."}),
+                "score_model": (list(SCORE_MODELS), {"default": SCORE_MODELS[0], "tooltip":
+                    "Use the merged BF16 file (1.29 GiB) or the original SheetSage2 and MERT2 files "
+                    "(2.57 GiB) in FP32. FP32 uses more memory and can change notes or tempo. "
+                    "Both are for non-commercial use only."}),
             },
             "hidden": {"unique_id": "UNIQUE_ID"},
         }
@@ -362,10 +368,13 @@ class Transcribe:
 
     def transcribe(self, audio, mode, lyrics_auto_recognition, model, seed, options=None,
                    score_abc="", lyrics="", listen=LISTEN_CHOICES[0], language=languages.AUTO, second_hearing=False,
-                   align_lyrics=False, unique_id=None):
+                   align_lyrics=False, unique_id=None, score_model=SCORE_MODELS[0]):
         node_progress = NodeProgress(unique_id, title="ACE Flash Transcribe")
         progress = Band(node_progress, 0, 0.9) if align_lyrics else node_progress
         settings = {**DEFAULTS, **(options or {})}
+        if score_model not in SCORE_MODELS:
+            refuse(unique_id, "Unknown score_model.")
+        settings["score_model"] = score_model
         if mode not in MODE_CHOICES:
             refuse(unique_id, "'mode' must be one of {}.".format(", ".join(MODE_CHOICES)))
         if listen not in LISTEN_CHOICES:
@@ -386,7 +395,7 @@ class Transcribe:
         if track["count"] > 1:
             findings.append(("notice", BATCH_NOTE.format(count=track["count"])))
         recording = track["mark"]
-        score_mark = edits.track_mark(recording, mode, _listen_mark(listen))
+        score_mark = edits.track_mark(recording, mode, _listen_mark(listen, score_model))
 
         kept = edits.read(score_abc)
         keep_score = bool(kept.score) and kept.words in (None, score_mark)
@@ -435,7 +444,7 @@ class Transcribe:
             timings = self._timings(track, lines, settings, Band(node_progress, 0.9, 1.0), unique_id, findings)
         announce(unique_id, findings)
         ui = {edits.WORDS_UI: [score_mark], edits.TRACK_UI: [recording], edits.LYRICS_UI: [own],
-              edits.MARKS_UI: [{chosen: edits.track_mark(recording, chosen, _listen_mark(listen))
+              edits.MARKS_UI: [{chosen: edits.track_mark(recording, chosen, _listen_mark(listen, score_model))
                                 for chosen in MODE_CHOICES}]}
         if written is not None:
             ui[edits.SCORE_UI] = [written]
@@ -482,7 +491,7 @@ class Transcribe:
             refuse(unique_id, str(error))
         try:
             path = download.ensure_sheetsage(settings, progress)
-        except (FileNotFoundError, download.DownloadError) as error:
+        except (FileNotFoundError, download.DownloadError, ValueError) as error:
             refuse(unique_id, str(error))
         length, carry = _listening(listen)
         try:

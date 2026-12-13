@@ -596,11 +596,7 @@ def sheetsage_wanted() -> dict:
 
 
 def fetch_sheetsage(progress=None) -> str:
-    """Comfy-Org's SheetSage2 file, into ComfyUI/models/audio_encoders.
-
-    Always this file, whatever 'download' names: m-a-p publish SheetSage2 only
-    as adapters over a separate encoder, which this pack does not read.
-    """
+    """Fetch the default merged BF16 file."""
     from .constants import SHEETSAGE_BYTES
 
     from .constants import REPACK_REPO
@@ -610,10 +606,38 @@ def fetch_sheetsage(progress=None) -> str:
     return list(wanted.values())[0]
 
 
-def ensure_sheetsage(settings: dict, progress=None) -> str:
+def full_sheetsage(settings, progress=None):
+    """Resolve both FP32 files independently, preserving existing local weights."""
+    from .constants import AUX_REVISIONS, SHEET_PARTS, WEIGHTS_NAME
+    from .discovery import identify
+
+    result, missing = [], []
+    for repo, name in SHEET_PARTS:
+        files = [os.path.join(folder, WEIGHTS_NAME) for folder in paths.sheet_folders(repo, name)]
+        existing = next((path for path in files if identify(path) == name), None)
+        if existing is None:
+            if os.path.exists(files[0]):
+                raise ValueError(f"Invalid {name} FP32 weights at {files[0]}. Check the model.safetensors file.")
+            missing.append((repo, files[0]))
+        result.append(existing or files[0])
+    if missing and settings.get("download") == "off":
+        links = [f"{endpoint()}/{repo}/resolve/{AUX_REVISIONS[repo]}/{WEIGHTS_NAME} -> {path}"
+                 for repo, path in missing]
+        raise FileNotFoundError("Missing SheetSage2 + MERT2 FP32 weights. Set download to auto or install:\n"
+                                + "\n".join(links))
+    for repo, target in missing:
+        fetch(repo, {WEIGHTS_NAME: target}, f"Downloading {repo} (FP32)", progress)
+    return tuple(result)
+
+
+def ensure_sheetsage(settings: dict, progress=None):
     """SheetSage2's weights, fetched first when the machine has not got them and downloading is on."""
     from . import discovery
 
+    from .constants import SCORE_MODELS
+
+    if settings.get("score_model") == SCORE_MODELS[1]:
+        return full_sheetsage(settings, progress)
     found = discovery.find_sheetsage()
     if found:
         return found

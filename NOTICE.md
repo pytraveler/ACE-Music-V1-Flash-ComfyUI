@@ -70,6 +70,7 @@ are distributed in this package.
 
 | Model and revision | Files | GB | License | Destination under models |
 | --- | --- | ---: | --- | --- |
+| [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) + [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) | model.safetensors in each folder | 2.76 | CC BY-NC 4.0 | SheetSage2, MERT2 |
 | [SheetSage2 repack](https://huggingface.co/Comfy-Org/YuE2/tree/2f76ca75e6ee094169de899cc7fc99d6887e2196/audio_encoders) | sheetsage2_bf16.safetensors | 1.39 | [CC BY-NC 4.0](https://huggingface.co/m-a-p/SheetSage2) | audio_encoders |
 | [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf/tree/bcd2b5b7f32b480ab5790554cfa8347f246a14f3) | model.safetensors, tokenizer.json, config.json | 4.09 | Apache-2.0 | ace_music_flash/Qwen3-ASR-1.7B |
 | [Whisper](https://huggingface.co/openai/whisper-large-v3-turbo/tree/41f01f3fe87f28c78e2fbf8b568835947dd65ed9) | model.safetensors, tokenizer.json, generation_config.json | 1.62 | MIT | ace_music_flash/whisper-large-v3-turbo |

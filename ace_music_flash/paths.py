@@ -362,6 +362,34 @@ def search_roots():
     return roots
 
 
+def sheet_folders(repo, name):
+    """The download folder first, then other local copies of the same upstream model."""
+    override = os.environ.get(ENV_ROOT)
+    upstream = repo.split("/")[-1]
+    if override:
+        refuse_network_path(override, ENV_ROOT, "Use a local folder.")
+        return [os.path.join(override, name), os.path.join(override, upstream)]
+    fp = _folder_paths()
+    if fp is None:
+        return [os.path.join(models_root(), name)]
+    try:
+        registered = list(fp.get_folder_paths(name))
+    except KeyError:
+        registered = []
+    folders = [path for path in registered if path and not is_network_path(path)]
+    folders.append(os.path.join(fp.models_dir, name))
+    for root in comfy_roots():
+        if os.path.basename(root) == AUDIO_ENCODERS_SUBDIR:
+            _add(folders, os.path.join(os.path.dirname(root), name))
+    _add(folders, os.path.join(fp.models_dir, upstream))
+    for cache in hf_cache_roots():
+        snapshots = os.path.join(cache, "models--" + repo.replace("/", "--"), "snapshots")
+        if os.path.isdir(snapshots):
+            for revision in sorted(os.listdir(snapshots)):
+                _add(folders, os.path.join(snapshots, revision))
+    return folders
+
+
 def sheetsage_roots():
     roots = []
     local = search_roots()

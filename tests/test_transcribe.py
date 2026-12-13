@@ -113,7 +113,7 @@ def test_the_widgets_sit_in_their_final_order():
     """ComfyUI restores saved widget values by position, so this order is a promise."""
     spec = transcribe.Transcribe.INPUT_TYPES()
     assert list(spec["required"]) == ["audio", "mode", "lyrics_auto_recognition", "model", "seed"]
-    assert list(spec["optional"]) == ["options", "score_abc", "lyrics", "listen", "language", "second_hearing", "align_lyrics"]
+    assert list(spec["optional"]) == ["options", "score_abc", "lyrics", "listen", "language", "second_hearing", "align_lyrics", "score_model"]
     assert spec["optional"]["language"][1]["default"] == "auto"
     assert spec["optional"]["second_hearing"][1]["default"] is False
     assert transcribe.Transcribe.RETURN_NAMES == ("score_abc", "lyrics", "seconds", "line_timings")
@@ -353,6 +353,7 @@ def test_the_runtime_reuses_a_transcription_for_the_same_recording(monkeypatch):
     fake_model = types.SimpleNamespace(
         transcribe=lambda net, waveform, rate, cancelled=None, progress=None, length=None, carry=True:
         heard.append((rate, length, carry)) or {"events": [], "seconds": 1.0})
+    monkeypatch.setattr(sys.modules["ace_music_flash.sheetsage"], "model", fake_model, raising=False)
     monkeypatch.setitem(sys.modules, "ace_music_flash.sheetsage.model", fake_model)
     monkeypatch.setattr(runtime, "acquire", lambda path, device, progress=None: "net")
     monkeypatch.setattr(runtime, "_RESULTS", runtime.collections.OrderedDict())
@@ -852,3 +853,14 @@ def test_result_cache_reuses_modes_and_evicts_lru(monkeypatch):
     runtime.remember(8, "eight")
     assert runtime.remembered(1) is None
     assert runtime.remembered(0) == "0" and len(runtime._RESULTS) == 8
+
+
+def test_switching_score_model_does_not_apply_another_models_edit(node):
+    old = run()
+    edited = edits.attach(SONG["abc"]["full"], old["ui"][edits.WORDS_UI][0])
+    new = transcribe.Transcribe().transcribe({"data": b"recording", "count": 1}, "full", False, "auto", 1,
+                                             score_abc=edited, score_model=transcribe.SCORE_MODELS[1])
+    assert node["runs"] == 2
+    assert old["ui"][edits.WORDS_UI] != new["ui"][edits.WORDS_UI]
+    run(score_abc=edited)
+    assert node["runs"] == 2

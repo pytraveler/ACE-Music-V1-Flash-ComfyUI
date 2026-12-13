@@ -1,8 +1,8 @@
 """Loading SheetSage2's weights and transcribing a whole recording.
 
-The weights are Comfy-Org's single file, ``sheetsage2_bf16.safetensors``: the
-MERT-v2 encoder with m-a-p's adapters already merged, the decoder, and the mel
-filters and statistics the front end needs. A song is read in 300-second
+Comfy-Org supplies one merged BF16 file. The optional FP32 path merges
+m-a-p's attention adapters into MERT-v2 on the CPU before loading the
+same network. Both provide the mel filters and statistics. A song is read in 300-second
 windows (see ``events``), each padded with silence to the full 300 seconds,
 because the encoder was trained to hear a whole window, silence included.
 
@@ -25,16 +25,38 @@ FRONTEND_KEYS = {"encoder.feature_extractor.spectrogram.window": "frontend.windo
                  "encoder.feature_extractor.mel_std": "frontend.std"}
 
 
-def load(path: str, device, dtype=torch.bfloat16) -> network.Network:
+def merge(adapter, encoder):
+    """Apply the published rank-64 updates (alpha 128) without changing mapped tensors."""
+    state = dict(adapter)
+    for layer in range(network.BLOCKS):
+        for projection in ("key", "query", "value", "out"):
+            stem = f"layers.{layer}.attn.{projection}_proj"
+            a = state.pop(f"adapter.{stem}.lora_A.weight")
+            b = state.pop(f"adapter.{stem}.lora_B.weight")
+            key = stem + ".weight"
+            if a.shape != (64, network.WIDTH) or b.shape != (network.WIDTH, 64):
+                raise ValueError(f"Unexpected SheetSage2 adapter dimensions for {stem}.")
+            encoder[key] = encoder[key] + (b @ a) * 2.0
+    state.update({"encoder." + key: tensor for key, tensor in encoder.items()})
+    state["output_projection.weight"] = state["token_embedding.weight"]
+    return state
+
+
+def load(path, device, dtype=torch.bfloat16) -> network.Network:
     """The network with the file's weights, on ``device``; the front end stays in float32."""
-    from safetensors import safe_open
+    from safetensors.torch import load_file
 
     with torch.device("meta"):
         net = network.Network()
-    state = {}
-    with safe_open(path, framework="pt", device="cpu") as handle:
-        for name in handle.keys():
-            state[FRONTEND_KEYS.get(name, name)] = handle.get_tensor(name)
+    if isinstance(path, tuple):
+        dtype = torch.float32
+        try:
+            state = merge(load_file(path[0]), load_file(path[1]))
+        except (KeyError, RuntimeError) as error:
+            raise ValueError(f"Incompatible SheetSage2 + MERT2 weights: {error}") from error
+    else:
+        state = load_file(path)
+    state = {FRONTEND_KEYS.get(name, name): value for name, value in state.items()}
     frontend = {name[len("frontend."):]: state.pop(name).float() for name in list(state)
                 if name.startswith("frontend.")}
     missing, unexpected = net.load_state_dict({name: tensor.to(dtype) for name, tensor in state.items()},

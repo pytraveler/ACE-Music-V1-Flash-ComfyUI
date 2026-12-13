@@ -24,6 +24,8 @@
 
 **5 - Cover a song** 使用 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) 权重，许可为 **CC BY-NC 4.0**，仅限非商业用途。在 Load Audio 中选择有权使用的录音，在 Generate Song 中描述新的编曲。Transcribe 传递乐谱、歌词和原录音时长上限，批量输入时取第一首。也可单独运行检查结果。传入带速度的 ABC 并留空 YAML 时，自动计划会同步速度、调性和以四分音符为一拍的拍号。
 
+Transcribe 的 `score_model` 默认使用合并的 BF16 权重。选择 **SheetSage2 + MERT2 (FP32)** 可使用原始权重。`download=auto` 只下载缺少的文件（共 2.57 GiB）。离线使用时，将 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) 的 `model.safetensors` 放入 `ComfyUI/models/SheetSage2/`，将 [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) 的同名文件放入 `ComfyUI/models/MERT2/`。FP32 占用更多显存，音符和节奏可能变化，仍可能出现速度错误或不完整的小节。乐谱编辑仅适用于原模型。
+
 - **full** 保留旋律与和弦，**melody** 省略和弦。变速歌曲可选每分钟分析，窗口交界处可能出现不完整小节。缓存最近八次转录。
 - **Edit lyrics** 和 **Edit score** 的修改与录音绑定，可分别重置。乐谱还与 mode 和 listen 绑定。已有歌词时可关闭 lyrics_auto_recognition，直接填入各段。仅有段落标签会生成纯音乐。
 - 示例默认使用 Qwen3-ASR。language 可填 **en**、**ru** 或 **ru,en**。请检查近音词。与 Write Song 共用的 GGUF 模型负责分行，开启 **second_hearing** 后还会比较 Whisper 的结果。修改 seed 会复用识别缓存。独立选项 **align_lyrics** 使用 ForcedAligner 对齐最终歌词，包括手动输入的歌词。line_timings 输出以秒为单位的 JSON，标记 uncertain 的行需核对。

@@ -61,6 +61,13 @@ def _identified(path, modified, size):
                 return ""
         if end > 0 and all(marker in header for marker in SHEETSAGE_MARKERS):
             return "sheetsage"
+        for name, key, shape, marker in (
+            ("SheetSage2", "adapter.layers.0.attn.query_proj.lora_A.weight", [64, 1024], "token_embedding.weight"),
+            ("MERT2", "layers.23.attn.key_proj.weight", [1024, 1024], "feature_extractor.mel_mean"),
+        ):
+            entry = header.get(key)
+            if isinstance(entry, dict) and entry.get("shape") == shape and entry.get("dtype") == "F32" and marker in header:
+                return name
         if all(marker in header for marker in VOCALS_MARKERS):
             return "vocals"
     except (OSError, ValueError, TypeError, KeyError, IndexError):
