@@ -1,8 +1,10 @@
 """Regression checks using small synthetic headers, no weights or network."""
 
+import ast
 import hashlib
 import json
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
 
@@ -11,6 +13,22 @@ import pytest
 from ace_music_flash import checkpoints as ck, download, nodes, planning
 from ace_music_flash.backends import resolve
 from ace_music_flash.constants import DEFAULTS
+
+
+def test_split_groups_pause_the_allocation_graph_only_between_groups():
+    """Keep ComfyUI #18385 when updating the bundled engine, including in CPU-only CI."""
+    source = Path(resolve.__file__).parent / "bundled" / "ace_music_flash.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    lm = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "FlashLM")
+    step = next(n for n in lm.body if isinstance(n, ast.FunctionDef) and n.name == "step")
+    calls = [n for n in ast.walk(step) if isinstance(n, ast.Call) and ast.unparse(n.func) == "inject"]
+    pauses = [n for n in ast.walk(step) if isinstance(n, ast.With)
+              and any(ast.unparse(item.context_expr) == "prefetch.pause_malloc_graph()" for item in n.items)]
+    assert len(pauses) == 1
+    guarded = set(ast.walk(pauses[0]))
+    assert {ast.unparse(call): call in guarded for call in calls} == {
+        "inject(visit)": True, "inject(offset)": False,
+    }
 
 
 def header():

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.3.1 - 2026-12-13
+
+- Fixed a crash in the bundled Flash engine when free VRAM is low. ComfyUI could exit with `Fatal Python error: Aborted` at **Planning the cover**, even after the first song finished successfully. This includes [ComfyUI's fix for processing layers in separate groups](https://github.com/Comfy-Org/ComfyUI/pull/18385).
+- Restart ComfyUI after updating the pack. If you use an older native Flash implementation, select **Options > backend > bundled** to use this fix.
+
 ## 0.3.0 - 2026-12-13
 
 ### Checkpoints on another drive

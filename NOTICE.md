@@ -12,6 +12,9 @@ a private loader, interruption checks and a private AB3 sampler.
 On 2026-12-13 the bundled text encoder gained a stage-local KV cache for
 Dynamic VRAM configurations without prefetch. The private music encoder also
 supports reusing saved music codes, fixed-length token edits and plan capture.
+On 2026-12-13 we also applied the
+[ComfyUI low-VRAM fix](https://github.com/Comfy-Org/ComfyUI/commit/874504880f534992fd16400b208dd191b7711b37)
+to the bundled Flash language model.
 Local edit tools reuse the YuE2 score and timeline components. Experimental
 LoRA support uses ComfyUI patchers. Check each adapter's license separately.
 Automatic phrase timing for New words can download Qwen3-ForcedAligner.
