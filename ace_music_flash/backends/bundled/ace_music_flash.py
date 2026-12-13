@@ -1,4 +1,4 @@
-"""Adapted from ComfyUI 7ab6aa1 on 2026-12-12. GPL-3.0. See NOTICE.md."""
+"""Adapted from ComfyUI 7ab6aa1, updated 2026-12-13. GPL-3.0. See NOTICE.md."""
 
 from contextlib import nullcontext
 import math
@@ -19,7 +19,8 @@ import comfy.utils
 from comfy.cli_args import args
 from comfy.model_state import ModelState
 from comfy.ldm.modules.attention import optimized_attention_for_device
-from comfy.text_encoders.llama import KVCacheModel, rope_matrix
+from comfy.text_encoders.llama import rope_matrix
+from ..kv import stage_caches
 from .qwen35 import Qwen35, Qwen35Config, Qwen35Transformer
 
 
@@ -171,8 +172,9 @@ class FlashLM(Qwen35Transformer):
         if len(prefix) >= capacity:
             raise ValueError("ACE Music Flash prompt exceeds the loop position table")
         state = ModelState()
-        cache = KVCacheModel(Qwen35.init_layer_caches(self.config, layers, 1, capacity, device, dtype)).load(state, device)
         try:
+            caches = Qwen35.init_layer_caches(self.config, layers, 1, capacity, device, dtype)
+            caches = stage_caches(caches, state, device)
             positions = torch.arange(capacity, device=device)[None]
             rotary = rope_matrix(self.compute_freqs_cis(positions, device))
             buffers = self.init_decode_buffers(1, device, dtype, len(layers))
@@ -234,7 +236,7 @@ class FlashLM(Qwen35Transformer):
                 for i in range(limit):
                     mm.throw_exception_if_processing_interrupted()
                     with prefetch.malloc_graph_scope(device) if i and prefetch.malloc_graph_enabled(device) else nullcontext():
-                        head_input.copy_(self.step(tokens, layers, cache.caches, rotary, buffers))
+                        head_input.copy_(self.step(tokens, layers, caches, rotary, buffers))
                         queue = prefetch.make_prefetch_queue([self.embed_tokens], device, {"prefetch_dynamic_vbars": True})
                         prefetch.prefetch_queue_pop(queue, device, self.embed_tokens, dtype, core=sample, enable_graph=True, generator=generator, malloc_scope="head")
                         prefetch.prefetch_queue_pop(queue, device, None, malloc_scope="head")

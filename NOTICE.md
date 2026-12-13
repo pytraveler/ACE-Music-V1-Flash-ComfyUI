@@ -9,6 +9,8 @@ The source of the bundled Flash engine is
 [ComfyUI by Comfy-Org and contributors](https://github.com/Comfy-Org/ComfyUI/tree/7ab6aa1b07c516cc8fdd8fad32b1dce1a91c3c99).
 Changes on 2026-12-12 in ace_music_flash/backends/bundled include local imports,
 a private loader, interruption checks and a private AB3 sampler.
+On 2026-12-13 the bundled text encoder gained a stage-local KV cache for
+Dynamic VRAM configurations without prefetch.
 
 | Local module | Upstream source |
 | --- | --- |

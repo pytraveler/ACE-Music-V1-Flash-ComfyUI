@@ -14,6 +14,7 @@ def check(root, kind):
         "__init__.py", "pyproject.toml", "requirements.txt", "LICENSE", "NOTICE.md",
         "licenses/Apache-2.0.txt", "ace_music_flash/writers.json", "ace_music_flash/nodes.py",
         "ace_music_flash/backends/bundled/local.py", "ace_music_flash/backends/bundled/qwen35.py",
+        "ace_music_flash/backends/kv.py",
         "ace_music_flash/backends/bundled/music_flash_decoder.py", "ace_music_flash/backends/native.py",
         "locales/ru/nodeDefs.json", "web/js/aceflash_plan.js", "web/js/aceflash_controls.js",
         "ace_music_flash/load_midi.py", "ace_music_flash/vendor/yue2_music/abc_tools.py",

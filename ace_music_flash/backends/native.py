@@ -2,14 +2,18 @@
 
 import inspect
 
+from .kv import needs_local_cache
+
 
 def operations():
     import nodes
-    from comfy import samplers, supported_models, sd, model_detection
+    from comfy import samplers, supported_models, sd, model_detection, model_management
     from comfy_extras import nodes_ace
     from comfy.text_encoders import ace_music_flash
     from comfy.ldm.ace import music_flash_decoder
 
+    if needs_local_cache(model_management.text_encoder_device()):
+        raise RuntimeError("Native Flash needs KV prefetch with Dynamic VRAM. Set backend to auto or bundled.")
     if "ab3" not in samplers.KSampler.SAMPLERS or supported_models.AceMusicFlash not in supported_models.models:
         raise RuntimeError("Missing native AB3 or Flash model registration")
     if not (sd.VAE and music_flash_decoder.AceMusicFlashDecoder and ace_music_flash.AceMusicFlashTextEncoder):

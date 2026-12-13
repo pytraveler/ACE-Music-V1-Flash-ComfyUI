@@ -1,5 +1,9 @@
 # Changes
 
+## 0.2.1 - 2026-12-13
+
+- Fixed [#2](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/2). Generation could stop with `Writable weights require prefetch` when Dynamic VRAM was enabled and prefetch was unavailable. Keep Dynamic VRAM enabled and use `backend=auto` or `bundled`. In this configuration the KV cache stays on the execution device for each generation stage, which can increase VRAM use on long tracks.
+
 ## 0.2.0 - 2026-12-13
 
 - Added song and two-part score editors with local playback, ABC and MIDI export, source-aware edits and render-time transposition.
