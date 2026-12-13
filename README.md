@@ -1,52 +1,632 @@
 # ACE Music Flash for ComfyUI
 
-Generate stereo songs at 48 kHz with [ACE Music](https://acemusic.ai). [Russian](README_RU.md) / [Chinese](README_ZH.md)
+ComfyUI nodes for [ACE Music V1 Flash](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash).
+Describe the sound and write the lyrics. Flash writes a score and sings it on your computer.
+You get the ABC score, the generation settings and a 48 kHz stereo track.
 
-## First song
+[Russian version](README_RU.md) | [Chinese version](README_ZH.md) | [Changelog](CHANGELOG.md)
 
-1. Place this folder under ComfyUI/custom_nodes and restart ComfyUI.
-2. Open **1 - Generate a song** from the example workflows. Edit the caption and lyrics, or clear the lyrics for an instrumental. Press Run. The FLAC file appears under output/ACE-Flash.
-3. **Generate Song** uses the first compatible local Flash checkpoint. If missing, the first run downloads [Comfy-Org INT8](https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints) (6.92 GB) under checkpoints. Existing external model paths work. Connect **Options** with download set to off to disable automatic transfers, including the writer.
-4. For manual installation place ace_music_v1_flash_int8_convrot.safetensors under models/checkpoints. The pack uses the Python dependencies in requirements.txt and the host Torch installation.
+<p align="center">
+  <a href="https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/pytraveler/ACE-Music-V1-Flash-ComfyUI?display_name=tag"></a>
+  <a href="LICENSE"><img alt="GNU GPL v3" src="https://img.shields.io/badge/License-GPL--3.0-blue"></a>
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&amp;logoColor=white">
+  <a href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash"><img alt="ACE Music V1 Flash" src="https://img.shields.io/badge/%F0%9F%A4%97-ACE%20Music%20V1%20Flash-yellow"></a>
+  <a href="https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints"><img alt="Comfy-Org INT8 checkpoint" src="https://img.shields.io/badge/%F0%9F%A4%97-Comfy--Org%20INT8-yellow"></a>
+  <a href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE"><img alt="ACE Music Community License" src="https://img.shields.io/badge/Weights-ACE%20Music%20Community%20License-lightgrey"></a>
+</p>
 
-Tested on ComfyUI 0.48.1 on Windows with an RTX 5090. The auto backend checks for native Flash support and otherwise uses a private Flash engine. Older builds must provide compatible ComfyUI model, attention, prefetch and comfy_kitchen APIs. No core patch is installed.
+![Generate Song connected to Preview Audio and the ABC score in Preview as Text](docs/generate.jpg)
 
-## Workflows
+*The lyrics from example 1, with `duration=0` and `seed=8`. Flash wrote 18 bars in C major at
+100 BPM. Here the two previews let you listen and read the notes side by side.*
 
-- **2 - Write and sing** connects **Write Song** to **Generate Song**. Model list opens a separate GGUF catalog. Auto prefers local Qwen3.5-4B Q4_K_M, then local catalog models and other compatible files. An empty installation downloads the writer on demand. The optional llama-cpp-python wheel can keep it loaded. The fallback runs llama.cpp as a separate process and can download a runtime. Each model has its own license.
-- **Plan** produces ABC and YAML. **3 - Choose a score** uses **Plan Batch** and **Select Plan** (zero based) before **Render Plan**. **Decode Latents** reuses the rendered tensor. **Generation Info** splits the JSON into reusable values.
-- Use Copy ABC, Copy YAML, .abc and .json after execution. For a repeat, supply both strings, the same caption and lyrics, duration and seeds. A nonempty caption in YAML controls the final sound. With blank YAML and a tempo in the supplied ABC, the model plans the arrangement and the pack matches the tempo, key and quarter-note meter to the score. Duration is a ceiling up to 600 seconds. Zero uses a rough estimate. Sampler seed -1 follows the main seed. Score mode none ignores ABC.
+```text
+caption + lyrics
+       |
+       v
+  YAML plan + ABC score
+       |
+       v
+  music tokens (25/s) -> DiT (AB3, 15 steps) -> VAE -> 48 kHz stereo
+```
 
-## Editing a song
+Start with **ACE Flash Generate Song**. It finds or downloads the checkpoint on the first run.
+You can leave **Options** disconnected. Only example 7 needs a separate service.
 
-Use **Edit song** on Generate Song, Plan or Plan Batch to edit the caption and lyrics in sections or as text. **Text on node** shows the fields directly. Connected inputs are edited upstream. Undo and Redo work inside the dialog. Ctrl+Enter applies the draft. The local checkpoint provides the lyric token preview. Counts exclude prompt framing.
+```text
+[Write Song]  -- caption, lyrics ----> [Generate Song] -> [Save Audio]
+[Transcribe]  -- score_abc, lyrics --> [Generate Song] -> [Edit Track]
+[Load MIDI]   -- score_abc, lyrics --> [Generate Song] -> [Preview Audio]
 
-After a run, open **Edit score** on Generate Song or Render Plan. Pick a part, drag a note to move it or pull its end to change its duration. Ctrl+click selects notes. Copy with Ctrl+C, click the destination bar and paste with Ctrl+V. Listen with the metronome or view the Notes and ABC tabs. **Save ABC** and **Save as MIDI** export the draft. **Apply** stores it in the workflow. Run again to render the entire song. The preview uses local instruments. Syllable positions are estimates.
+[Load Audio]  ----------------------> [Vocals Only]   -> [Save Audio]
+```
 
-Changing the seed keeps the edit. A different caption, lyrics or score mode suspends it. **Keep for new words** allows reuse. **Reset score** clears the override. Plain pasted ABC is independent of the words. Edits synchronize tempo, key and meter with YAML. **Options > transpose** shifts the score at render time by up to one octave.
+If you run into trouble, open an
+[issue](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues). Include the
+workflow, ComfyUI version and console log. Remove private paths and lyrics first.
 
-**4 - Sing a MIDI file** connects both outputs of **Load MIDI** to Generate Song. Choose a .mid, .midi, .kar or .rmi file or drop it on the node. Choose tracks automatically or by number. Full uses a Chords track or estimates harmony. Melody omits chords. Turn off without_sections to keep markers. Run Load MIDI to inspect the score and **Edit lyrics** to supply words if the file has none. A file with section tags alone produces an instrumental. Changing the file invalidates its edits. Changing tracks or mode invalidates its score edit.
+## Contents
 
-## Covers and vocals
+- [What you need before installing](#what-you-need-before-installing)
+- [Install](#install)
+- [Example workflows](#example-workflows)
+- [Nodes](#nodes)
+  - [ACE Flash Generate Song](#ace-flash-generate-song)
+  - [ACE Flash Write Song](#ace-flash-write-song)
+  - [ACE Flash Transcribe](#ace-flash-transcribe)
+  - [ACE Flash Load MIDI](#ace-flash-load-midi)
+  - [ACE Flash Vocals Only](#ace-flash-vocals-only)
+  - [ACE Flash Edit Track](#ace-flash-edit-track)
+    - [Saved songs](#saved-songs)
+  - [ACE Flash Service](#ace-flash-service)
+  - [ACE Flash LoRA](#ace-flash-lora)
+  - [ACE Flash Options](#ace-flash-options)
+  - [ACE Flash Generation Info](#ace-flash-generation-info)
+  - [Staged nodes](#staged-nodes)
+    - [ACE Flash Plan](#ace-flash-plan)
+    - [ACE Flash Plan Batch](#ace-flash-plan-batch)
+    - [ACE Flash Select Plan](#ace-flash-select-plan)
+    - [ACE Flash Render Plan](#ace-flash-render-plan)
+    - [ACE Flash Decode Latents](#ace-flash-decode-latents)
+- [Song length](#song-length)
+- [Writing lyrics](#writing-lyrics)
+  - [Stress and capital letters](#stress-and-capital-letters)
+- [Reproducibility](#reproducibility)
+- [Where the weights go](#where-the-weights-go)
+  - [The INT8 build](#the-int8-build)
+  - [Checkpoints on another drive](#checkpoints-on-another-drive)
+  - [Environment variables](#environment-variables)
+- [Notes](#notes)
+- [Licence](#licence)
 
-**5 - Cover a song** uses [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) weights under **CC BY-NC 4.0**. Choose a recording you have permission to use in Load Audio. Enter a new arrangement in Generate Song. Transcribe sends the score, lyrics and source length to the generator. Duration is a ceiling. For a batch, Transcribe uses the first recording. Run it on its own to review the transcription first.
+## What you need before installing
 
-In Transcribe, `score_model` defaults to the merged BF16 file. Choose **SheetSage2 + MERT2 (FP32)** for the original weights. With `download=auto` only missing files are fetched (2.57 GiB total). For offline use put `model.safetensors` from [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) in `ComfyUI/models/SheetSage2/` and the one from [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) in `ComfyUI/models/MERT2/`. FP32 uses more memory. It can change notes and timing but cannot guarantee correct BPM or complete bars. Score edits apply only to the model that produced the score.
+| Resource | Requirement |
+| --- | --- |
+| Python | 3.10+ in the same environment as ComfyUI |
+| Packages | `requests`, `PyYAML`, `tokenizers`. The pack uses the Torch that runs ComfyUI. |
+| Disk | **6.92 GB** for INT8. Optional downloads depend on the workflow. |
+| Saved songs | Up to 8 GiB for recordings and 128 MiB for playback cache. |
 
-- Choose **full** for melody and chords or **melody** to omit chords. Change listen to one minute at a time for tempo changes. Overlapping windows can introduce irregular bars. The last eight transcription results are cached.
-- **Edit lyrics** and **Edit score** save independent overrides for the recording. A score edit also belongs to the mode and listen setting. Reset either edit separately. If you already know the words, disable lyrics_auto_recognition and enter them under the section tags. Tags alone produce an instrumental.
-- Example 5 enables Qwen3-ASR. Try language **en** or **ru**, or **ru,en** for a bilingual song. Check names and similar-sounding words. The GGUF from the shared Write Song catalog splits lines. With **second_hearing**, it also compares Whisper's version. Changing seed reuses the cached hearings. **align_lyrics** uses ForcedAligner independently and returns line_timings as JSON in seconds. Check lines marked uncertain. This is an estimate on the source recording.
+Tested on ComfyUI 0.48.1 on Windows with an RTX 5090. The auto backend checks for native Flash
+support and otherwise uses a private Flash engine. Older builds must provide compatible
+ComfyUI model, attention, prefetch and comfy_kitchen APIs. No core patch is installed.
+
+The minimum VRAM for Flash has not been measured. The download size tells you how much disk
+space to reserve.
+
+## Install
+
+For a manual install, run the following from the folder that contains `ComfyUI`. You can also
+unpack the
+[release ZIP](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/releases/latest) into
+`ComfyUI/custom_nodes/` and skip the clone.
+
+```bash
+git clone https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI.git ComfyUI/custom_nodes/ACE-Music-V1-Flash
+```
+
+Install dependencies using **one** of the commands below. For **Windows Portable**, use the
+bundled interpreter.
+
+```powershell
+.\python_embeded\python.exe -m pip install -r .\ComfyUI\custom_nodes\ACE-Music-V1-Flash\requirements.txt
+```
+
+For a regular install, activate the ComfyUI environment first.
+
+```bash
+python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.txt
+```
+
+Restart ComfyUI and reload the browser tab. In **Workflow > Browse Templates**, open
+**1 - Generate a song** and press **Run**. The first run checks for a local model, downloads
+missing weights and saves a FLAC under `ComfyUI/output/ACE-Flash/`.
+
+**Upgrading from 0.2.1?** Restart ComfyUI and reload the browser tab. Generated songs are now
+saved locally by default. Turn off **Options > save_song** to opt out. For **Style**,
+**New words** and other model edits, run the original workflow again with saving enabled. An
+older audio file alone lacks the music codes and plan.
+
+## Example workflows
+
+You can also drag a JSON file from `example_workflows/` onto the canvas. Click a title below
+for the corresponding node.
+
+| No. | Template | What it does | What it needs |
+| --- | --- | --- | --- |
+| 1 | [Generate a song](#ace-flash-generate-song) | Sing your lyrics and save a FLAC | Flash INT8 |
+| 2 | [Write and sing](#ace-flash-write-song) | Write and sing from one idea | Flash + GGUF writer |
+| 3 | [Choose a score](#ace-flash-plan-batch) | Choose a plan before rendering | Flash |
+| 4 | [Sing a MIDI file](#ace-flash-load-midi) | Arrange your melody | Flash + MIDI or karaoke file |
+| 5 | [Cover a song](#ace-flash-transcribe) | Cover a recording | Audio, Flash, SheetSage2, Qwen3-ASR and GGUF |
+| 6 | [Isolate vocals](#ace-flash-vocals-only) | Extract the voice | Audio + Mel-Band RoFormer |
+| 7 | [Stream with acemusic](#ace-flash-service) | Listen during generation | Local `acemusic` service and its weights |
+| 8 | [Edit a song](#ace-flash-edit-track) | Change part of a song | Flash, optional models for some edits |
+| 9 | [Try a Flash LoRA](#ace-flash-lora) | Try an adapter | Flash, optional local LoRA |
+| 10 | [Instrumental](#ace-flash-generate-song) | Make an instrumental | Flash |
+| 11 | [Long song](#ace-flash-generate-song) | Bring the chorus back | Flash |
+
+## Nodes
+
+### ACE Flash Generate Song
+
+Describe the genre, instruments, language, tempo and voice in `caption`. Put the words under
+section tags in `lyrics`. Leave the lyrics empty for an instrumental. Use `duration` to set a
+time limit and `seed` to try a different performance.
+
+| Output | What to connect |
+| --- | --- |
+| `audio` | **Preview Audio** to listen or **Save Audio** to write the 48 kHz stereo mix |
+| `score_abc` | **Preview as Text** to read the score, or another generator to reuse it |
+| `generation_info` | **ACE Flash Generation Info** to extract settings from JSON |
+
+#### The song editor
+
+Use **Edit song** on Generate Song, Plan or Plan Batch to edit the caption and lyrics in
+sections or as text. **Text on node** shows the fields directly. Connected inputs are edited
+upstream. Undo and Redo work inside the dialog. Ctrl+Enter applies the draft. The local
+checkpoint provides the lyric token preview. Counts exclude prompt framing.
+
+Use **Examples** to try a caption and the arrow to restore your own. Choose **+ Section** to
+add a verse or chorus. **Apply** writes the draft to the node. **Cancel** discards it.
+
+![Edit song with a caption, a four-line verse, a two-line chorus and lyric token boundaries](docs/editor.jpg)
+
+*Here the words "in Russian" are part of the voice description. The separate Language field is
+empty. Check **Caption text** to see what the model will read.*
+
+#### The score editor
+
+After a run, open **Edit score** on Generate Song or Render Plan. Pick a part, drag a note to
+move it or pull its end to change its duration. Ctrl+click selects notes. Copy with Ctrl+C,
+click the destination bar and paste with Ctrl+V. Listen with the metronome or view the Notes
+and ABC tabs. **Save ABC** and **Save as MIDI** export the draft. **Apply** stores it in the
+workflow. Run again to render the entire song. The preview uses local instruments. Syllable
+positions are estimates.
+
+![The vocal piano roll with Russian syllables, chords and the chorus starting at bar seven](docs/score.jpg)
+
+*The score has 18 bars and lasts about 43 seconds. The automatic limit is 42 seconds. Check
+the fit indicator before rendering a longer verse.*
+
+Changing the seed keeps the edit. A different caption, lyrics or score mode suspends it.
+**Keep for new words** allows reuse. **Reset score** clears the override. Plain pasted ABC is
+independent of the words. Edits synchronize tempo, key and meter with YAML.
+**Options > transpose** shifts the score at render time by up to one octave.
+
+### ACE Flash Write Song
+
+In **2 - Write and sing**, describe the song in `idea`. Wire `caption` and `lyrics` to the
+matching inputs on Generate Song. Use `instructions` for details such as "two short verses".
+The writer and the singer have separate seeds.
+
+![Write Song with a short Russian song about a night tram in the rain](docs/writer.jpg)
+
+Choose `auto` or one of 30 languages. The `length` targets are 8, 16, 24 and 32 sung lines for
+`short`, `normal`, `long` and `very long`. The GGUF may vary the length. Turn on
+`instrumental` to write only the caption.
+
+#### The model list
+
+**Model list** shows the GGUFs shared by Write Song and Transcribe. Use **Add a model** to
+enter a Hugging Face repository and **Check it** to choose a file. To reuse a YuE2 catalog,
+open **Import JSON** and select a copy of `writers.json`. Review new entries before
+confirming. Conflicts are skipped. ACE keeps its own list in
+`ComfyUI/user/ace_music_flash/writers.json`.
+
+![Model list with download sizes, an installed GGUF and Import JSON](docs/catalog.jpg)
+
+#### Models you already have
+
+Put a GGUF with a chat template in `models/LLM/`. The pack also searches Ollama and the
+Hugging Face cache. `auto` tries a local Qwen3.5-4B Q4_K_M, then other local catalog entries
+and compatible files. If none are available it downloads the default writer (2.74 GB, about
+2.55 GiB).
+
+With `llama-cpp-python` installed, `keep_model_loaded` can keep the writer in memory.
+Otherwise the pack runs llama.cpp in a separate process and can download the runtime on first
+use. Leave the switch off if Flash needs the same GPU.
+
+### ACE Flash Transcribe
+
+**5 - Cover a song** uses [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) weights under
+**CC BY-NC 4.0**. Choose a recording you have permission to use in Load Audio. Enter a new
+arrangement in Generate Song. Transcribe sends the score, lyrics and source length to the
+generator. Duration is a ceiling. For a batch, Transcribe uses the first recording. Run it on
+its own to review the transcription first.
 
 ![English cover after execution](docs/cover.jpg)
 
-**6 - Isolate vocals** uses **Vocals Only** on a mono or stereo recording. The output preserves batch size, sample rate, channels and length. To separate after generation, enable **vocals_only** in Options for Generate Song, Render Plan or Decode Latents. The latents keep the mix. Connect Options with vocals_only off to Decode Latents to recover it.
+```text
+[Load Audio] -> [Transcribe] -- score_abc --> [Generate Song]
+                             -- lyrics ----->   lyrics
+                             -- seconds ---->   duration
+```
+
+#### Score and lyrics
+
+In Transcribe, `score_model` defaults to the merged BF16 file. Choose
+**SheetSage2 + MERT2 (FP32)** for the original weights. With `download=auto` only missing
+files are fetched (2.57 GiB total). For offline use put `model.safetensors` from
+[SheetSage2](https://huggingface.co/m-a-p/SheetSage2) in `ComfyUI/models/SheetSage2/` and the
+one from [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) in
+`ComfyUI/models/MERT2/`. FP32 uses more memory. It can change notes and timing but cannot
+guarantee correct BPM or complete bars. Score edits apply only to the model that produced the
+score.
+
+- Choose **full** for melody and chords or **melody** to omit chords. Change listen to one
+  minute at a time for tempo changes. Overlapping windows can introduce irregular bars. The
+  last eight transcription results are cached.
+- **Edit lyrics** and **Edit score** save independent overrides for the recording. A score
+  edit also belongs to the mode and listen setting. Reset either edit separately. If you
+  already know the words, disable lyrics_auto_recognition and enter them under the section
+  tags. Tags alone produce an instrumental.
+- Example 5 enables Qwen3-ASR. Try language **en** or **ru**, or **ru,en** for a bilingual
+  song. Check names and similar-sounding words. The GGUF from the shared Write Song catalog
+  splits lines. With **second_hearing**, it also compares Whisper's version. Changing seed
+  reuses the cached hearings. **align_lyrics** uses ForcedAligner independently and returns
+  line_timings as JSON in seconds. Check lines marked uncertain. This is an estimate on the
+  source recording.
+
+### ACE Flash Load MIDI
+
+**4 - Sing a MIDI file** connects both outputs of **Load MIDI** to Generate Song. Choose a
+.mid, .midi, .kar or .rmi file or drop it on the node. Choose tracks automatically or by
+number. Full uses a Chords track or estimates harmony. Melody omits chords. Turn off
+without_sections to keep markers. Run Load MIDI to inspect the score and **Edit lyrics** to
+supply words if the file has none. A file with section tags alone produces an instrumental.
+Changing the file invalidates its edits. Changing tracks or mode invalidates its score edit.
+
+```text
+[Load MIDI] -- score_abc --> [Generate Song]
+            -- lyrics ----->   lyrics
+```
+
+### ACE Flash Vocals Only
+
+**6 - Isolate vocals** uses **Vocals Only** on a mono or stereo recording. The output
+preserves batch size, sample rate, channels and length. To separate after generation, enable
+**vocals_only** in Options for Generate Song, Render Plan or Decode Latents. The latents keep
+the mix. Connect Options with vocals_only off to Decode Latents to recover it.
 
 ![Vocal separation after execution](docs/vocals.jpg)
 
-The new examples use Save Audio (Advanced). On older hosts substitute Save Audio. The auxiliary models use the host's PyTorch, torchaudio and safetensors. **low_vram** reduces speech memory usage. **device** and **keep_model_loaded** control the auxiliary models. To stay offline connect Options with download off to **each** relevant node. See [download sizes, paths and licenses](NOTICE.md#optional-downloads). Ordinary Flash generation needs none of these additional weights.
+### ACE Flash Edit Track
 
-## Local settings
+![Edit Track with Edit track, Saved songs and Reset track before the first render](docs/edit.jpg)
 
-Use Model list > Import JSON to preview and merge a copy of writers.json. Conflicts are skipped. Writer edits persist in user/ace_music_flash/writers.json. Put GGUF files in models/LLM. ACE_FLASH_MODELS_ROOT adds a model root for GGUF discovery. ACE_FLASH_OLLAMA_MODELS selects Ollama storage. ACE_FLASH_LLAMA_BIN or user/ace_music_flash/llama_bin.txt selects a local binary. ACE_FLASH_CONSOLE_PROGRESS=0 hides the extra console bar. ACE_FLASH_ALLOW_REMOTE_EDITS=1 permits remote catalog changes and file operations. Keep it unset on shared servers.
+#### The track window
 
-See [NOTICE](NOTICE.md) for source credits and [the model license](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE) for weight terms.
+[New words](#new-words) | [Style](#style) | [Saved songs](#saved-songs)
+
+1. Add **ACE Flash Edit Track**. In **Saved songs**, search by lyrics, caption, note or seed.
+   Expand a song to preview its edits. Double-click a recording to open it and bypass the
+   connected generator, even after restarting ComfyUI. To use the connected audio again, click
+   the square beside **audio** in Classic or turn on **use_audio** in Nodes 2.0. Running Edit
+   Track with a connected input saves one mono or stereo recording up to ten minutes long.
+2. Open **Edit track**. Drag across the waveform, play or loop your selection, or choose
+   **Export selected** for a PCM16 WAV. With a score, click a section, snap to bars, hold Alt
+   for beats or include the pickup. Word timing is approximate. Use **align_lyrics** to run
+   ForcedAligner on saved lyrics. Unchanged lossless files can match a saved original. For
+   unknown recordings, select a range in seconds.
+3. Choose **Cut** or open **Audio...** for gain, mute, fades and peak normalization. Changes
+   go straight onto the node. **Undo last edit** removes one entry. **Render** runs the
+   selected node and saves the result. Level changes run in list order before the cuts, using
+   times on the original.
+4. Switch between **As it was** and **Last render** to compare. **Reset track** clears the
+   edits on this node. In **Saved songs**, hover over a row to play it, add a note or delete a
+   take. Deleting the original also removes its edits.
+
+![Track editing and selection export](docs/track.jpg)
+
+#### Saved songs
+
+Generate Song, Render Plan and Decode Latents keep a local copy of each result by default.
+Turn off **Options > save_song** to disable automatic saving. The library stores audio,
+lyrics, scores and generation settings under `ComfyUI/user/ace_music_flash/songs`. Allow about
+22 MiB per minute of 48 kHz stereo. The 8 GiB library stops accepting new songs when full.
+Clearing the separate 128 MiB playback cache leaves recordings intact.
+
+![Saved songs with grouped takes and waveforms](docs/songs.jpg)
+
+A FLAC saved by **Save Audio** is independent of the library. Export anything you want to keep
+before deleting a song and its takes.
+
+#### Local Flash edits (experimental)
+
+Run **8 - Edit a song** once. Open **Edit track**. For **New words**, click a lyric line with
+no range selected. For **Notes** and **Style**, select whole bars with **Snap to grid** on,
+**Include pickup** and **Snap to lyrics** off. The edit buttons, **Seed**, **Takes** and a
+second **Render** sit below the waveform. This uses the bundled engine and the original
+checkpoint. It needs a saved full mix with music codes and a plan. Re-render older songs
+first. Imports, cuts and isolated vocals support ordinary audio edits. For service songs use
+**Service**.
+
+##### Retake and Notes
+
+**Retake** regenerates a range. **Notes** opens the piano roll. Keep changes and tied notes
+inside the selection.
+
+##### New words
+
+Click the line on the right, type the replacement and use either **Render** button.
+Shift-click extends the edit across neighbouring lines. Keep the line count and rhythm. With
+no selection, ForcedAligner locates the phrase in the original vocal (may download 1.71 GiB).
+For manual timing, select the entire phrase on the waveform (at least 0.8 s). Alt-click
+selects a timed word. **Clear** restores automatic timing. Installed Qwen3-ASR checks phrases
+up to 30 seconds even with **evaluate** off. Listen to the result if recognition cannot
+confirm the change.
+
+##### Style
+
+**Style** generates a new take using your caption. Choose **Add edit**, then **Render** to
+replace the selected bars. **Vocals** can follow the caption or request female or male vocals.
+**Vocal octave** independently shifts just the vocal notes up or down one octave. The voice is
+a prompt, so listen to the result. Keep the notes or borrow a new pitch contour over the
+original rhythm. Select a whole named section to change all equal-length repeats in one pass.
+Each splice blends up to 40 ms inside the selection. Audio outside is copied exactly.
+
+##### Go on, Break and Move
+
+**Go on** adds 1 to 120 seconds, up to 600 seconds total. Add tagged lyrics or leave the field
+blank. A complete score can repeat its final phrase. Otherwise the continuation runs without
+ABC. **Break** inserts 1 to 16 bars before the selection and subtracts vocals with Mel-Band
+RoFormer (optional download). **Move** reorders whole sections of a complete score and their
+tagged lyrics, with 5 ms fades at joins.
+
+##### Compare takes
+
+Compare 1 to 4 takes after **Render**. **Suggested** uses the level difference at joins and
+available measurements. Enable **evaluate** to estimate pitches and words with installed
+SheetSage2 and Qwen3-ASR (up to 30 seconds for speech). No downloads for evaluation. Timing,
+notes, pronunciation and voice removal can vary. Listen before choosing
+**Use take as source**. This bypasses the generator and keeps the selected audio for the next
+run. Start a new model edit on that take.
+
+![Comparing two local Flash takes](docs/takes.jpg)
+
+*Select **Use take as source** on the version you want to keep. If you have already cut a
+section, pending audio edits follow the new timeline.*
+
+### ACE Flash Service
+
+Only **ACE Flash Service** connects to
+[acemusic](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/INSTALL.md). Install
+it separately on the ComfyUI computer. It needs its own models (10.55 GB for the tested BF16
+LM, DiT and decoder without a drafter). The single ComfyUI INT8 checkpoint works with
+**Generate Song**. Leave the service off for ordinary workflows.
+
+```bash
+acemusic service start
+acemusic ps
+```
+
+1. You can also start the service from the official app. For a port other than 23765, set
+   **ACE_FLASH_SERVICE_PORT** before starting ComfyUI. The node connects only to 127.0.0.1 and
+   waits for warmup and other songs.
+2. Run **7 - Stream with acemusic**. Click **Listen** to hear incoming audio and continue into
+   the final mix. **Stop listening** only stops playback. **Pause** and **Resume** control
+   generation while holding this ComfyUI job. Interrupt stops the requested session. The
+   **audio** output is decoded from the finished 48 kHz stereo WAV.
+3. With **save_song** on, the local library keeps a copy and the service session ID. If local
+   saving fails, the node still returns **audio** and the session ID. The **song_key** stays
+   empty and **generation_info** includes a warning. Pick **retake audio**, double-click a
+   service song in **Saved songs**, set **seconds** and change the seed. The service keeps the
+   opening and regenerates the rest with the original settings. See
+   **generation_info > fork > seconds** for the actual cut. The final loudness can differ.
+4. For **retake score**, generate with **abc** on. Select this mode before picking the source,
+   then trim **score_abc** to the header and first whole bars. This preserves the score prefix
+   and regenerates all audio. **cover** uses the source score with the new caption, lyrics and
+   duration. If the song has no score, the service needs its own SheetSage2.
+
+![Stream with acemusic in ComfyUI](docs/service.jpg)
+
+Keep the original in both libraries for new takes. Deleting a local copy leaves the service
+copy intact. Imported files and local edits lack the service generation state. The node never
+uploads audio. To use a local recording, connect Transcribe's score to **score_abc** in
+**generate** mode.
+
+### ACE Flash LoRA
+
+![Flash LoRA with the adapter off and separate DiT and LM strengths](docs/lora.jpg)
+
+**9 - Try a Flash LoRA** starts with adapters off. Put local safetensors under
+`models/loras/ace_music_flash`. Chain up to four **ACE Flash LoRA** nodes after Options in
+application order. The experimental loader accepts matching linear `diffusion_model.*` and
+`lm.*` targets with `lora_A/B.weight` or `lora_down/up.weight` pairs. Zero bypasses that
+branch. Check `applied_loras` in generation info. Style can inherit the source stack, use the
+connected options or disable it. Only synthetic adapters have been tested. The decoder remains
+Flash 48 kHz.
+
+```text
+[Options] -> [LoRA] -> [LoRA] -> [Generate Song]
+```
+
+### ACE Flash Options
+
+Connect `options` to each node that needs the settings. In particular, connecting it to
+Generate Song alone leaves downloads enabled on Transcribe or Write Song.
+
+![ACE Flash Options with the default sampling and library settings](docs/options.jpg)
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `checkpoint`, `download` | `auto` | Find a compatible Flash checkpoint. `download=off` requires local files. |
+| `backend` | `auto` | Prefer compatible `native` support, fall back to `bundled`. |
+| `score_mode` | `auto` | Use supplied ABC or write a score. `provided` requires ABC. `none` ignores it. |
+| `steps`, `cfg` | `15`, `1.0` | Sampling steps and guidance for `ab3` with `simple` scheduling. |
+| `sampler_seed` | `-1` | Follow `seed` or set a separate sampler seed. |
+| `loop_depth`, `max_abc_tokens` | `2`, `8192` | Model loop depth and ABC token budget. |
+| `transpose` | `0` | Shift both parts, chords and key by -12 to +12 semitones. |
+| `vocals_only` | `false` | Extract the vocal after decoding. |
+| `save_song` | `true` | Keep a local copy for Edit Track. |
+
+The `plan_`, `abc_` and `music_` controls apply to different stages. Each has its own
+`temperature`, `top_k`, `top_p`, `repetition_penalty` and `penalty_window`. Change one group
+at a time.
+
+### ACE Flash Generation Info
+
+Connect `generation_info` to split the JSON into reusable values. `text` keeps the full
+report. Check `backend_used`, `model_name` and `effective_caption` when two runs sound
+different.
+
+![Generation Info with nine outputs including both seeds, ABC and YAML](docs/info.jpg)
+
+### Staged nodes
+
+```text
+[Plan] ----------------------------> [Render Plan] -> audio
+[Plan Batch] -> [Select Plan] -----> [Render Plan] -> latents -> [Decode Latents]
+```
+
+Under **ACE Music Flash/Advanced**, use **3 - Choose a score** to try several melodies before
+rendering one.
+
+#### ACE Flash Plan
+
+Write a fresh ABC score and YAML plan. You can run this node on its own.
+
+#### ACE Flash Plan Batch
+
+Generate 1 to 16 plans with consecutive seeds. The default is three.
+
+#### ACE Flash Select Plan
+
+Choose an `index` starting at 0. Inspect `score_abc` and `plan_yaml` before connecting `plan`
+to Render Plan.
+
+#### ACE Flash Render Plan
+
+Render the selected plan, optionally overriding the score or YAML. Outputs `audio`, `latents`
+and `generation_info`.
+
+#### ACE Flash Decode Latents
+
+Decode the existing Flash latents again. You can recover the full mix after vocal separation
+without sampling again.
+
+## Song length
+
+`duration` is a ceiling in seconds. The default is 30. A positive value must be between 0.08
+and 600. The performance can end earlier.
+
+At `duration=0`, Flash estimates the length from the supplied ABC if it can count bars and
+read the meter and tempo. It adds four seconds. Otherwise it allows 12 seconds plus five per
+nonempty lyric line, with a minimum of 30 seconds. Six lines give 42 seconds. Increase the
+limit if the ending gets cut off.
+
+## Writing lyrics
+
+Give each sung line its own line. Mark the verse and chorus with tags. Write the chorus again
+where you want it to return.
+
+```text
+[Verse]
+On the wires above the tram
+Rain is playing till the dawn
+
+[Chorus]
+Light the window, light the way
+Ride with me into the day
+```
+
+A blank lyric or section tags alone request an instrumental. The caption and lyrics together
+must fit 4,096 characters including formatting. DiT also limits the caption to 512 tokens and
+the lyrics to 2,048, including metadata. The preview counts only the lyrics.
+
+### Stress and capital letters
+
+Click a letter in the editor to change its case. The lines show DiT token boundaries.
+Capitalization can change tokenization. There is no dedicated stress marker. Listen to a short
+take before rendering the whole song.
+
+## Reproducibility
+
+After a run, use **Copy ABC**, **Copy YAML**, `.abc` and `.json`. To repeat a performance,
+keep the same checkpoint, backend, adapters, caption, lyrics, duration and both seeds. Supply
+`score_abc` and `plan_yaml` together and keep seed control on `fixed`. Different software or
+hardware can change the result.
+
+A nonempty `caption` in YAML controls the final sound. To arrange an existing tune
+differently, supply ABC with a tempo and leave YAML empty. Flash plans a new arrangement and
+the pack matches the tempo, key and quarter-note meter to the score.
+
+## Where the weights go
+
+### The INT8 build
+
+Ordinary generation needs only
+[Comfy-Org INT8](https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints)
+(6.92 GB). If the checkpoint is missing, `auto` downloads it, verifies SHA-256 and continues.
+
+```text
+ComfyUI/
+  models/
+    checkpoints/ace_music_v1_flash_int8_convrot.safetensors
+    LLM/
+    loras/ace_music_flash/
+    audio_encoders/sheetsage2_bf16.safetensors
+    ace_music_flash/
+      Qwen3-ASR-1.7B/
+      Qwen3-ForcedAligner-0.6B/
+      whisper-large-v3-turbo/
+      MelBandRoformer.ckpt
+```
+
+The remaining entries are optional. See
+[download sizes, filenames and licenses](NOTICE.md#optional-downloads) for each tool.
+
+### Checkpoints on another drive
+
+For manual installation, place `ace_music_v1_flash_int8_convrot.safetensors` in
+`ComfyUI/models/checkpoints/`. If the file already lives elsewhere, keep it there and choose
+one of these options.
+
+- Put a symbolic link to the file in `models/checkpoints/`. Give the link a name ending in
+  `.safetensors`.
+- Link a directory under `models/checkpoints/` using a directory symlink or a Windows
+  junction. For example, if `models/checkpoints/Flash` points to `D:\Music\Models`, select
+  `Flash\ace_music_v1_flash_int8_convrot.safetensors` in **Options > checkpoint**.
+- Register the external folder under `checkpoints` in `extra_model_paths.yaml` and restart ComfyUI.
+
+Use the relative name shown by ComfyUI. Absolute paths and `..` are rejected.
+`checkpoint=auto` looks for the standard filename first, then other compatible Flash files. An
+explicit selection must exist. To check a local installation without downloads, connect
+**Options** with `download=off` to each node that needs models.
+
+If a link is broken, check that the drive is available and the target exists. The downloader
+refuses to write through a symlink at the destination file or its `.part` file. If you see
+`Invalid or incomplete ACE Music V1 Flash checkpoint`, check that the target is a complete
+Flash checkpoint. Linked and ordinary files undergo the same checks.
+
+### Environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `ACE_FLASH_MODELS_ROOT` | Adds a GGUF root. An existing directory restricts auxiliary model discovery to that root. Flash still uses ComfyUI checkpoints. |
+| `ACE_FLASH_OLLAMA_MODELS` | Ollama model store. |
+| `ACE_FLASH_LLAMA_BIN` | Local llama.cpp executable. You can also use `user/ace_music_flash/llama_bin.txt`. |
+| `ACE_FLASH_SERVICE_PORT` | Local `acemusic` port, default `23765`. |
+| `ACE_FLASH_CONSOLE_PROGRESS=0` | Hide the extra console progress bar. |
+| `ACE_FLASH_ALLOW_REMOTE_EDITS=1` | Enable remote catalog changes and file operations. Leave unset on shared servers. |
+
+## Notes
+
+If an example needs **Save Audio (Advanced)** and your build lacks it, use **Save Audio**
+instead. The auxiliary models use the host's PyTorch, torchaudio and safetensors. **low_vram**
+reduces speech memory usage. **device** and **keep_model_loaded** control the auxiliary
+models. To stay offline connect Options with download off to **each** relevant node. See
+[download sizes, paths and licenses](NOTICE.md#optional-downloads). Ordinary Flash generation
+needs none of these additional weights.
+
+If the editor buttons are missing after an update, restart the ComfyUI server and reload the
+tab. For a service connection error, check `acemusic ps` on the computer running ComfyUI.
+
+## Licence
+
+The node pack is distributed under [GNU GPL v3](LICENSE). The [ACE Music](https://acemusic.ai)
+weights have their own
+[Community License](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE).
+See [NOTICE](NOTICE.md) for source credits, third-party licenses and optional model terms.

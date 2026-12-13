@@ -1,28 +1,198 @@
 # ACE Music Flash for ComfyUI
 
-使用 [ACE Music](https://acemusic.ai) 在本地生成 48 kHz 立体声音乐。[English](README.md) / [Русский](README_RU.md)
+[ACE Music V1 Flash](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash) 的 ComfyUI 节点。输入音乐描述和歌词，Flash 就会在本机作曲、演唱，并输出 ABC 乐谱、生成参数和 48 kHz 立体声音频。
 
-将本目录放到 ComfyUI/custom_nodes，使用 ComfyUI 自带的 Torch 和 requirements.txt 列出的依赖，然后重启。打开 **1 - Generate a song**，填写 caption 和 lyrics，点击 Run。纯音乐请留空歌词。FLAC 文件保存在 output/ACE-Flash。
+[English version](README.md) | [Русская версия](README_RU.md) | [更新日志](CHANGELOG.md)
 
-**Generate Song** 先在 checkpoints 目录中查找兼容模型，支持 extra_model_paths.yaml。首次运行时如果缺少模型，会自动下载 [INT8 检查点](https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints)（6.92 GB）并验证 SHA-256。也可手动将 ace_music_v1_flash_int8_convrot.safetensors 放入 models/checkpoints。离线运行请给相关节点连接 **Options** 并设为 download=off。已在 Windows、ComfyUI 0.48.1、RTX 5090 上测试。auto 优先使用完整的原生支持，否则使用内置实现。主程序文件保持不变。
+<p align="center">
+  <a href="https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/pytraveler/ACE-Music-V1-Flash-ComfyUI?display_name=tag"></a>
+  <a href="LICENSE"><img alt="GNU GPL v3" src="https://img.shields.io/badge/License-GPL--3.0-blue"></a>
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&amp;logoColor=white">
+  <a href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash"><img alt="ACE Music V1 Flash" src="https://img.shields.io/badge/%F0%9F%A4%97-ACE%20Music%20V1%20Flash-yellow"></a>
+  <a href="https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints"><img alt="Comfy-Org INT8 checkpoint" src="https://img.shields.io/badge/%F0%9F%A4%97-Comfy--Org%20INT8-yellow"></a>
+  <a href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE"><img alt="ACE Music Community License" src="https://img.shields.io/badge/Weights-ACE%20Music%20Community%20License-lightgrey"></a>
+</p>
 
-**2 - Write and sing** 将 **Write Song** 接到 **Generate Song**。可用 Model list 管理 GGUF 模型，配置保存在 user/ace_music_flash/writers.json。使用 Import JSON 可以预览并合并 writers.json 的副本，跳过冲突项。支持 models/LLM、Ollama、Hugging Face 缓存。首次使用时可下载写歌模型和 llama.cpp 运行程序。安装 llama-cpp-python 后可以保留模型。
+![Generate Song 连接音频预览和 ABC 乐谱文本预览](docs/generate.jpg)
 
-**Plan** 生成 ABC 乐谱和 YAML 计划。**3 - Choose a score** 使用 **Plan Batch**、**Select Plan**（从 0 开始）和 **Render Plan**。**Decode Latents** 再次解码，**Generation Info** 解析参数。可以复制 ABC、YAML 或下载 .abc 和 .json 文件。复现时保留两个文本、描述、歌词、时长和种子。YAML 中的 caption 优先。duration 为时长上限，最多 600 秒，0 表示估算。sampler_seed=-1 使用主种子。
+*使用示例 1 的歌词，设置 `duration=0` 和 `seed=8`。Flash 写出了 18 小节的 C 大调乐谱，速度为 100 BPM。右侧可以一边听歌一边看谱。*
 
-## 编辑歌曲与乐谱
+```text
+caption + lyrics
+       |
+       v
+  YAML plan + ABC score
+       |
+       v
+  music tokens (25/s) -> DiT (AB3, 15 steps) -> VAE -> 48 kHz stereo
+```
+
+先试 **ACE Flash Generate Song**。节点会在首次运行时查找或下载检查点。可以先不连接 **Options**。只有示例 7 需要单独启动服务。
+
+```text
+[Write Song]  -- caption, lyrics ----> [Generate Song] -> [Save Audio]
+[Transcribe]  -- score_abc, lyrics --> [Generate Song] -> [Edit Track]
+[Load MIDI]   -- score_abc, lyrics --> [Generate Song] -> [Preview Audio]
+
+[Load Audio]  ----------------------> [Vocals Only]   -> [Save Audio]
+```
+
+遇到问题可以提交 [Issue](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues)。请附上工作流、ComfyUI 版本和控制台日志，先移除私人路径和歌词。
+
+## 目录
+
+- [安装前需要准备什么](#安装前需要准备什么)
+- [安装](#安装)
+- [示例工作流](#示例工作流)
+- [节点](#节点)
+  - [ACE Flash Generate Song](#ace-flash-generate-song)
+  - [ACE Flash Write Song](#ace-flash-write-song)
+  - [ACE Flash Transcribe](#ace-flash-transcribe)
+  - [ACE Flash Load MIDI](#ace-flash-load-midi)
+  - [ACE Flash Vocals Only](#ace-flash-vocals-only)
+  - [ACE Flash Edit Track](#ace-flash-edit-track)
+    - [已保存的歌曲](#已保存的歌曲)
+  - [ACE Flash Service](#ace-flash-service)
+  - [ACE Flash LoRA](#ace-flash-lora)
+  - [ACE Flash Options](#ace-flash-options)
+  - [ACE Flash Generation Info](#ace-flash-generation-info)
+  - [分阶段节点](#分阶段节点)
+    - [ACE Flash Plan](#ace-flash-plan)
+    - [ACE Flash Plan Batch](#ace-flash-plan-batch)
+    - [ACE Flash Select Plan](#ace-flash-select-plan)
+    - [ACE Flash Render Plan](#ace-flash-render-plan)
+    - [ACE Flash Decode Latents](#ace-flash-decode-latents)
+- [歌曲长度](#歌曲长度)
+- [写歌词](#写歌词)
+  - [重音与大写字母](#重音与大写字母)
+- [可复现性](#可复现性)
+- [权重都落在哪儿](#权重都落在哪儿)
+  - [INT8 构建](#int8-构建)
+  - [将检查点放在其他磁盘](#将检查点放在其他磁盘)
+  - [环境变量](#环境变量)
+- [使用说明](#使用说明)
+- [许可证](#许可证)
+
+## 安装前需要准备什么
+
+| 资源 | 要求 |
+| --- | --- |
+| Python | ComfyUI 使用的 Python 3.10 或更高版本 |
+| 依赖 | `requests`、`PyYAML`、`tokenizers`。插件使用 ComfyUI 自带的 Torch。 |
+| 磁盘 | INT8 检查点占 **6.92 GB**。其他下载取决于工作流。 |
+| 曲库 | 录音最多 8 GiB，播放缓存最多 128 MiB。 |
+
+已在 Windows、ComfyUI 0.48.1、RTX 5090 上测试。auto 优先使用完整的原生支持，否则使用内置实现。主程序文件保持不变。
+
+尚未测定 Flash 的最低显存要求。检查点大小表示磁盘空间需求。旧版 ComfyUI 仍需提供兼容的模型管理、attention、prefetch 和 comfy_kitchen 接口。
+
+## 安装
+
+手动安装时，请在包含 `ComfyUI` 目录的文件夹中打开终端。也可以将[发布包](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/releases/latest)解压到 `ComfyUI/custom_nodes/`，跳过克隆步骤。
+
+```bash
+git clone https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI.git ComfyUI/custom_nodes/ACE-Music-V1-Flash
+```
+
+选择以下一条命令安装依赖。**Windows 便携版**请使用自带的 Python。
+
+```powershell
+.\python_embeded\python.exe -m pip install -r .\ComfyUI\custom_nodes\ACE-Music-V1-Flash\requirements.txt
+```
+
+常规安装请先激活 ComfyUI 的 Python 环境。
+
+```bash
+python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.txt
+```
+
+重启 ComfyUI 并刷新浏览器。在 **Workflow > Browse Templates** 中打开 **1 - Generate a song**，点击 **Run**。插件会查找本地模型，缺少时自动下载，并将 FLAC 保存到 `ComfyUI/output/ACE-Flash/`。
+
+**从 0.2.1 升级后**，请重启 ComfyUI 并刷新浏览器页面。生成的歌曲默认保存到本地曲库，可关闭 **Options > save_song**。要用 **Style**、**New words** 等功能编辑旧歌曲，请开启保存并重新运行原工作流。单独的音频文件缺少所需的音乐编码和生成计划。
+
+## 示例工作流
+
+也可以把 `example_workflows/` 中的 JSON 文件拖到画布上。点击下表中的标题可跳转至对应的节点说明。
+
+| 编号 | 模板 | 用途 | 所需资源 |
+| --- | --- | --- | --- |
+| 1 | [Generate a song](#ace-flash-generate-song) | 演唱歌词并保存 FLAC | Flash INT8 |
+| 2 | [Write and sing](#ace-flash-write-song) | 根据一句话写歌并演唱 | Flash 和 GGUF 写歌模型 |
+| 3 | [Choose a score](#ace-flash-plan-batch) | 先选乐谱再生成音频 | Flash |
+| 4 | [Sing a MIDI file](#ace-flash-load-midi) | 为现有旋律编曲 | Flash 和 MIDI 或卡拉 OK 文件 |
+| 5 | [Cover a song](#ace-flash-transcribe) | 翻唱录音 | 录音、Flash、SheetSage2、Qwen3-ASR 和 GGUF |
+| 6 | [Isolate vocals](#ace-flash-vocals-only) | 分离人声 | 录音和 Mel-Band RoFormer |
+| 7 | [Stream with acemusic](#ace-flash-service) | 边生成边试听 | 本地 `acemusic` 服务及其权重 |
+| 8 | [Edit a song](#ace-flash-edit-track) | 修改歌曲片段 | Flash，部分操作需要辅助模型 |
+| 9 | [Try a Flash LoRA](#ace-flash-lora) | 试用适配器 | Flash，可选本地 LoRA |
+| 10 | [Instrumental](#ace-flash-generate-song) | 生成纯音乐 | Flash |
+| 11 | [Long song](#ace-flash-generate-song) | 生成带重复副歌的长歌 | Flash |
+
+## 节点
+
+### ACE Flash Generate Song
+
+在 `caption` 中描述风格、乐器、语言、速度和音色。在 `lyrics` 中按段落标签填写歌词，纯音乐请留空。用 `duration` 限制时长，更换 `seed` 可尝试不同的演唱。
+
+| 输出 | 连接方式 |
+| --- | --- |
+| `audio` | **Preview Audio** 试听或 **Save Audio** 保存 48 kHz 立体声混音 |
+| `score_abc` | 连接 **Preview as Text** 查看乐谱，或连接另一个生成节点复用乐谱 |
+| `generation_info` | 连接 **ACE Flash Generation Info** 提取 JSON 中的参数 |
+
+#### 歌曲编辑器
 
 在 Generate Song、Plan 或 Plan Batch 上点击 **Edit song** 可分段或整篇编辑描述和歌词。**Text on node** 显示输入框。已连线的输入请在上游节点编辑。支持撤销、重做和 Ctrl+Enter 应用。本地检查点提供歌词分词预览，计数不含提示词模板。
 
+在 **Examples** 中试用预设描述，点击箭头恢复原文。用 **+ Section** 添加主歌或副歌。**Apply** 将草稿写入节点，**Cancel** 放弃修改。
+
+![歌曲编辑器中的描述、四行主歌、两行副歌和歌词分词边界](docs/editor.jpg)
+
+*这里的语言写在音色描述 `gentle female vocals in Russian` 中，所以 Language 一栏为空。**Caption text** 显示模型实际读取的描述。*
+
+#### 乐谱编辑器
+
 运行后在 Generate Song 或 Render Plan 上点击 **Edit score**。拖动音符或其边缘来改变音高、位置和时值。按住 Ctrl 点击选择音符，Ctrl+C 复制，点击目标小节后 Ctrl+V 粘贴。可用节拍器试听，也可查看五线谱和 ABC。**Save ABC** 和 **Save as MIDI** 导出草稿。**Apply** 将修改写入工作流，重新运行会生成整首歌。试听使用本地乐器，音节位置仅供参考。
+
+![钢琴卷帘中的人声音节和和弦，副歌从第七小节开始](docs/score.jpg)
+
+*乐谱共 18 小节，约 43 秒，自动时长上限为 42 秒。渲染前请查看右上角能放下多少行歌词。*
 
 更换种子会保留修改。更改描述、歌词或乐谱模式会暂停使用原修改。勾选 **Keep for new words** 可沿用，**Reset score** 可清除。手动粘贴的普通 ABC 可直接使用。编辑乐谱会同步 YAML 的速度、调性和拍号。**Options > transpose** 可在渲染时升降一个八度以内。
 
-**4 - Sing a MIDI file** 将 Load MIDI 的两个输出接到 Generate Song。选择或拖入 .mid、.midi、.kar 或 .rmi 文件。可自动选择音轨或按编号指定。full 读取 Chords 音轨或推断和弦，melody 省略和弦。关闭 without_sections 可保留段落。运行 Load MIDI 后可以用 **Edit lyrics** 添加歌词。只有段落标签时会生成纯音乐。更换文件会停用原修改，更换模式或音轨会停用原乐谱修改。
+### ACE Flash Write Song
 
-## 翻唱与人声
+在 **2 - Write and sing** 的 `idea` 中输入创意。把 `caption` 和 `lyrics` 接到 Generate Song 的同名输入。在 `instructions` 中补充要求，例如“两段短主歌”。写词和演唱各用一个种子。
 
-**5 - Cover a song** 使用 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) 权重，许可为 **CC BY-NC 4.0**，仅限非商业用途。在 Load Audio 中选择有权使用的录音，在 Generate Song 中描述新的编曲。Transcribe 传递乐谱、歌词和原录音时长上限，批量输入时取第一首。也可单独运行检查结果。传入带速度的 ABC 并留空 YAML 时，自动计划会同步速度、调性和以四分音符为一拍的拍号。
+![Write Song 根据雨夜电车的创意写一首俄语短歌](docs/writer.jpg)
+
+可以选择 `auto` 或 30 种语言之一。`short`、`normal`、`long`、`very long` 的目标分别为 8、16、24、32 行歌词。实际长度因模型而异。开启 `instrumental` 时只生成音乐描述。
+
+#### 模型列表
+
+**Model list** 显示 Write Song 和 Transcribe 共用的 GGUF。点击 **Add a model**，填写 Hugging Face 仓库，然后点击 **Check it** 选择文件。要导入 YuE2 的目录，请点击 **Import JSON** 并选择 `writers.json` 副本。确认前可预览新增项，冲突项会跳过。ACE 的列表单独保存在 `ComfyUI/user/ace_music_flash/writers.json`。
+
+![GGUF 目录中的下载大小、已安装模型和 Import JSON 按钮](docs/catalog.jpg)
+
+#### 复用现有模型
+
+将带聊天模板的 GGUF 放入 `models/LLM/`。插件还会搜索 Ollama 和 Hugging Face 缓存。`auto` 优先查找本地 Qwen3.5-4B Q4_K_M，再查找列表中已安装的模型和其他兼容文件。都没有时会下载默认模型（2.74 GB，约 2.55 GiB）。
+
+安装 `llama-cpp-python` 后可用 `keep_model_loaded` 保留写歌模型。否则插件使用独立的 llama.cpp 进程，首次使用时可下载运行程序。如果 Flash 也要使用同一张显卡，建议关闭此选项。
+
+### ACE Flash Transcribe
+
+**5 - Cover a song** 使用 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) 权重，许可为 **CC BY-NC 4.0**，仅限非商业用途。在 Load Audio 中选择有权使用的录音，在 Generate Song 中描述新的编曲。Transcribe 传递乐谱、歌词和原录音时长上限，批量输入时取第一首。也可单独运行检查结果。
+
+![运行后的英文翻唱工作流](docs/cover.jpg)
+
+```text
+[Load Audio] -> [Transcribe] -- score_abc --> [Generate Song]
+                             -- lyrics ----->   lyrics
+                             -- seconds ---->   duration
+```
+
+#### 乐谱与歌词
 
 Transcribe 的 `score_model` 默认使用合并的 BF16 权重。选择 **SheetSage2 + MERT2 (FP32)** 可使用原始权重。`download=auto` 只下载缺少的文件（共 2.57 GiB）。离线使用时，将 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) 的 `model.safetensors` 放入 `ComfyUI/models/SheetSage2/`，将 [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) 的同名文件放入 `ComfyUI/models/MERT2/`。FP32 占用更多显存，音符和节奏可能变化，仍可能出现速度错误或不完整的小节。乐谱编辑仅适用于原模型。
 
@@ -30,12 +200,238 @@ Transcribe 的 `score_model` 默认使用合并的 BF16 权重。选择 **SheetS
 - **Edit lyrics** 和 **Edit score** 的修改与录音绑定，可分别重置。乐谱还与 mode 和 listen 绑定。已有歌词时可关闭 lyrics_auto_recognition，直接填入各段。仅有段落标签会生成纯音乐。
 - 示例默认使用 Qwen3-ASR。language 可填 **en**、**ru** 或 **ru,en**。请检查近音词。与 Write Song 共用的 GGUF 模型负责分行，开启 **second_hearing** 后还会比较 Whisper 的结果。修改 seed 会复用识别缓存。独立选项 **align_lyrics** 使用 ForcedAligner 对齐最终歌词，包括手动输入的歌词。line_timings 输出以秒为单位的 JSON，标记 uncertain 的行需核对。
 
-![运行后的英文翻唱工作流](docs/cover.jpg)
+### ACE Flash Load MIDI
+
+**4 - Sing a MIDI file** 将 Load MIDI 的两个输出接到 Generate Song。选择或拖入 .mid、.midi、.kar 或 .rmi 文件。可自动选择音轨或按编号指定。full 读取 Chords 音轨或推断和弦，melody 省略和弦。关闭 without_sections 可保留段落。运行 Load MIDI 后可以用 **Edit lyrics** 添加歌词。只有段落标签时会生成纯音乐。更换文件会停用原修改，更换模式或音轨会停用原乐谱修改。
+
+```text
+[Load MIDI] -- score_abc --> [Generate Song]
+            -- lyrics ----->   lyrics
+```
+
+### ACE Flash Vocals Only
 
 **6 - Isolate vocals** 使用 **Vocals Only** 从单声道或立体声中分离人声，保留批量大小、采样率、声道数和长度。Generate Song、Render Plan 和 Decode Latents 可通过 Options 的 **vocals_only** 分离人声。潜变量保留完整混音，把关闭 vocals_only 的 Options 接入 Decode Latents 即可恢复。
 
 ![人声分离结果](docs/vocals.jpg)
 
+### ACE Flash Edit Track
+
+![首次渲染前的 Edit Track 节点及曲库入口](docs/edit.jpg)
+
+#### 音轨窗口
+
+[替换歌词](#new-words) | [更换风格或人声](#style) | [已保存的歌曲](#已保存的歌曲)
+
+1. 添加 **ACE Flash Edit Track**，在 **Saved songs** 中按歌词、描述、备注或种子搜索。点击箭头展开各个版本。双击录音可打开它并跳过已连接的生成器，重启 ComfyUI 后仍有效。要重新使用输入音频，在 Classic 中点击 **audio** 旁的方框，或在 Nodes 2.0 中开启 **use_audio**。使用音频输入运行 Edit Track 会保存一条最长十分钟的单声道或立体声录音。
+2. 打开 **Edit track**，在波形上拖选片段，试听、循环或通过 **Export selected** 导出 PCM16 WAV。有乐谱时，点击段落即可选中，默认按小节吸附，按住 Alt 可按拍吸附，也可包含弱起。歌词时间是估计值。**align_lyrics** 使用 ForcedAligner 对齐已保存的歌词。未修改的无损文件可以匹配原曲。对于未知录音，可按秒选择片段。
+3. 点击 **Cut** 剪切，或打开 **Audio…** 调整增益、静音、淡入、淡出和峰值归一化。修改直接写入节点。**Undo last edit** 撤销最后一项修改。**Render** 运行选中的节点并保存结果。时间均基于原曲，先按列表顺序调整音量，再剪切。
+4. 切换 **As it was** 和 **Last render** 对比原曲与上次结果。**Reset track** 清空节点的编辑列表。在 **Saved songs** 中将鼠标悬停在录音上即可播放、添加备注或删除单个版本。删除原曲会同时删除它的所有版本。
+
+![音轨编辑与片段导出](docs/track.jpg)
+
+#### 已保存的歌曲
+
+Generate Song、Render Plan 和 Decode Latents 默认在 `ComfyUI/user/ace_music_flash/songs` 保存音频、歌词、乐谱与生成参数。可通过 **Options > save_song** 关闭自动保存。48 kHz 立体声每分钟约占 22 MiB。资料库达到 8 GiB 后停止写入。清除独立的 128 MiB 播放缓存不会删除录音。
+
+![已保存的歌曲和各版本的波形](docs/songs.jpg)
+
+**Save Audio** 保存的 FLAC 独立于曲库。删除歌曲和所有版本前，请先导出需要保留的录音。
+
+#### 本地 Flash 编辑（实验性）
+
+先运行一次 **8 - Edit a song**。打开 **Edit track**。使用 **New words** 时，取消波形选区后点击歌词行。使用 **Notes** 和 **Style** 时，开启 **Snap to grid**，关闭 **Include pickup** 和 **Snap to lyrics**，选择完整小节。操作按钮、**Seed**、**Takes** 和第二个 **Render** 按钮都在波形下方。此功能使用内置引擎和原始检查点，需要保存了音乐编码和计划的完整混音。旧歌曲请先重新生成。导入、剪切后的音频和分离的人声可以使用普通音频编辑。服务生成的歌曲请用 **Service**。
+
+##### Retake 与 Notes
+
+**Retake** 重新生成选区。**Notes** 打开钢琴卷帘，修改的音符和延音线应完整包含在选区内。
+
+##### New words
+
+点击右侧歌词行，修改后点击任一 **Render**。按住 Shift 点击相邻行可扩大范围。保持行数和节奏。没有选区时，ForcedAligner 会在原唱中定位该句（可能需要下载 1.71 GiB）。手动选择时请在波形中选中整句，至少 0.8 秒。Alt 点击可选中有时间标记的词，**Clear** 恢复自动定位。即使关闭 **evaluate**，已安装的 Qwen3-ASR 也会检查最长 30 秒的片段。如果识别未能确认修改，请试听并尝试其他种子。
+
+##### Style
+
+**Style** 根据新描述生成参考版本。点击 **Add edit**，再点击 **Render** 替换选中的小节。**Vocals** 可沿用描述或指定女声、男声。**Vocal octave** 可单独将人声音符升高或降低一个八度。声音选择只是提示，请试听结果。可保留音符或沿用节奏并采用新旋律的音高。选择完整的命名段落可同时处理同名等长的重复段落。最多在选区内侧混合 40 毫秒，外部采样保持原样。
+
+##### Go on、Break 和 Move
+
+**Go on** 增加 1 至 120 秒，总长最多 600 秒。可添加带段落标签的歌词或留空。完整乐谱可以重复最后的乐句，结尾不对齐时不使用 ABC 续写。**Break** 在选区前插入 1 至 16 小节并用 Mel-Band RoFormer 减去人声，可能下载权重。**Move** 移动完整乐谱的整个段落和带标签的歌词，连接处使用 5 毫秒淡入淡出。
+
+##### 比较版本
+
+**Render** 后可比较 1 至 4 个版本。**Suggested** 根据接缝电平差及可用的评分推荐。启用 **evaluate** 可使用已安装的 SheetSage2 和 Qwen3-ASR 估计音符及歌词，语音片段最长 30 秒，评估不会下载模型。节奏、音高和发音可能偏移，也可能残留人声。试听后点击 **Use take as source**，下一次运行会跳过生成器并输出所选版本，可继续编辑。
+
+![比较两个本地版本](docs/takes.jpg)
+
+*在要保留的版本上点击 **Use take as source**。剪掉片段后，待处理的音频编辑会随新时间轴调整。*
+
+### ACE Flash Service
+
+只有 **ACE Flash Service** 会连接 [acemusic](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/INSTALL.md)。请在运行 ComfyUI 的电脑上单独安装。测试所用的 BF16 语言模型、DiT 和解码器共占 10.55 GB，不含草稿模型。普通的 **Generate Song** 继续使用 ComfyUI 的 INT8 权重，无需服务。
+
+```bash
+acemusic service start
+acemusic ps
+```
+
+1. 也可以从官方应用启动服务。如果端口不是 23765，请在启动 ComfyUI 前设置 **ACE_FLASH_SERVICE_PORT**。节点只连接 127.0.0.1，会等待服务预热和其他任务完成。
+2. 运行 **7 - Stream with acemusic**，点击 **Listen** 试听。最终混音会从当前播放位置继续。**Stop listening** 只停止播放。**Pause** 和 **Resume** 控制生成，暂停时仍占用 ComfyUI 队列。Interrupt 停止当前会话。**audio** 输出来自最终的 48 kHz 立体声 WAV。
+3. 打开 **save_song** 可在本地保留音频和会话 ID。如果本地保存失败，节点仍会输出 **audio** 和会话 ID，**song_key** 为空，**generation_info** 中会显示警告。选择 **retake audio**，在 **Saved songs** 中双击服务生成的歌曲，设置 **seconds** 并更改种子。服务保留开头，按原设置重新生成后半段。实际切点见 **generation_info > fork > seconds**。最终响度可能不同。
+4. 如需保留开头的乐谱，请启用 **abc** 生成原曲。先选 **retake score**，再选择原曲，在 **score_abc** 中保留原始头部和开头完整的小节。服务将重新生成全部音频。**cover** 根据原谱及新的描述、歌词和时长翻唱。无乐谱时，服务需要单独安装 SheetSage2。
+
+![在 ComfyUI 中流式试听](docs/service.jpg)
+
+请在两个资料库中保留原曲。删除本地副本不会删除服务中的歌曲。导入的录音和本地剪辑没有生成状态。节点不会上传音频。处理自己的录音时，可在 **generate** 模式下将 Transcribe 的乐谱接入 **score_abc**。
+
+### ACE Flash LoRA
+
+![Flash LoRA 默认关闭适配器，可分别设置 DiT 和 LM 强度](docs/lora.jpg)
+
+**9 - Try a Flash LoRA** 默认关闭适配器。将 safetensors 放入 `models/loras/ace_music_flash`，在 Options 后按应用顺序连接最多四个 **ACE Flash LoRA**。实验性加载器接受与 `diffusion_model.*`、`lm.*` 线性层匹配的 `lora_A/B.weight` 或 `lora_down/up.weight` 对。强度为零会跳过该分支，生成信息中的 `applied_loras` 显示应用数量。Style 可继承原配、使用输入配置或关闭适配器。仅用合成适配器测试过。仍使用原版 Flash 48 kHz 解码器。
+
+```text
+[Options] -> [LoRA] -> [LoRA] -> [Generate Song]
+```
+
+### ACE Flash Options
+
+请把 `options` 接到每个需要这些设置的节点。仅连接 Generate Song 时，Transcribe 和 Write Song 仍可下载模型。
+
+![ACE Flash Options 的默认采样和保存设置](docs/options.jpg)
+
+| 参数 | 默认值 | 作用 |
+| --- | --- | --- |
+| `checkpoint`, `download` | `auto` | 查找兼容检查点。`download=off` 时只使用本地文件。 |
+| `backend` | `auto` | 优先使用兼容的 `native` 实现，否则使用 `bundled`。 |
+| `score_mode` | `auto` | 使用传入的 ABC 或生成乐谱。`provided` 要求提供 ABC，`none` 忽略 ABC。 |
+| `steps`, `cfg` | `15`, `1.0` | `ab3` 采样和 `simple` 调度下的步数与引导强度。 |
+| `sampler_seed` | `-1` | 跟随 `seed` 或指定独立的采样种子。 |
+| `loop_depth`, `max_abc_tokens` | `2`, `8192` | 模型循环深度和 ABC 令牌上限。 |
+| `transpose` | `0` | 两个声部、和弦和调性一起移调，范围为 −12 至 +12 个半音。 |
+| `vocals_only` | `false` | 解码后分离人声。 |
+| `save_song` | `true` | 保存本地副本，供 Edit Track 使用。 |
+
+计划（`plan_`）、乐谱（`abc_`）和音乐编码（`music_`）阶段各有独立的 `temperature`、`top_k`、`top_p`、`repetition_penalty` 和 `penalty_window`。建议一次只调整一组。
+
+### ACE Flash Generation Info
+
+接入 `generation_info`，即可把 JSON 拆成独立输出。`text` 保留完整报告。两次生成听起来不同时，可比较 `backend_used`、`model_name` 和 `effective_caption`。
+
+![Generation Info 的九个输出，包括两个种子、ABC 和 YAML](docs/info.jpg)
+
+### 分阶段节点
+
+```text
+[Plan] ----------------------------> [Render Plan] -> audio
+[Plan Batch] -> [Select Plan] -----> [Render Plan] -> latents -> [Decode Latents]
+```
+
+**ACE Music Flash/Advanced** 中的节点可分阶段运行。在 **3 - Choose a score** 中可以先比较多份乐谱，再选择一份渲染。
+
+#### ACE Flash Plan
+
+生成新的 ABC 乐谱和 YAML 计划。可单独运行。
+
+#### ACE Flash Plan Batch
+
+使用连续种子生成 1 至 16 个计划，默认 3 个。
+
+#### ACE Flash Select Plan
+
+`index` 从 0 开始。将 `plan` 接入 Render Plan 前可以先检查 `score_abc` 和 `plan_yaml`。
+
+#### ACE Flash Render Plan
+
+渲染所选计划，也可替换 ABC 或 YAML。输出 `audio`、`latents` 和 `generation_info`。
+
+#### ACE Flash Decode Latents
+
+再次解码已有的 Flash 潜变量。分离人声后可以恢复完整混音，无需重新采样。
+
+## 歌曲长度
+
+`duration` 是时长上限，默认为 30 秒。手动设置范围为 0.08 至 600 秒。音乐可能提前结束。
+
+设置 `duration=0` 后，如果传入的 ABC 含有可读取的小节、拍号和速度，插件会估算谱长并加 4 秒。否则按 12 秒加每行非空歌词 5 秒计算，至少 30 秒。六行歌词对应 42 秒。如果结尾被截断，请提高上限。
+
+## 写歌词
+
+按照演唱的断句分行，用标签标出主歌和副歌。需要重复副歌时，请在相应位置再次写出歌词。
+
+```text
+[Verse]
+雨落在电车线上
+一直唱到天亮
+
+[Chorus]
+窗里还有一盏灯
+陪我坐车去春天
+```
+
+歌词留空或只填段落标签时会生成纯音乐。描述和歌词连同格式最多 4096 个字符。DiT 还有独立限制，描述最多 512 个令牌，歌词最多 2048 个令牌，均包含元数据。编辑器预览只计算歌词。
+
+### 重音与大写字母
+
+点击字母可切换大小写。短线标示 DiT 的分词边界。大小写可能改变分词方式，无法直接指定重音。建议先生成一小段试听。
+
+## 可复现性
+
+运行后可用 **Copy ABC**、**Copy YAML**、`.abc` 和 `.json`。复现时请使用相同的检查点、后端、适配器、描述、歌词、时长和两个种子。同时传入 `score_abc` 和 `plan_yaml`，把种子控制设为 `fixed`。软硬件差异可能影响结果。
+
+YAML 中非空的 `caption` 决定最终音色。要为已有旋律重新编曲，请传入带速度的 ABC 并留空 YAML。模型将创建新计划并同步乐谱中的速度、调性和以四分音符为一拍的拍号。
+
+## 权重都落在哪儿
+
+### INT8 构建
+
+普通生成只需 [Comfy-Org INT8](https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints)（6.92 GB）。缺少时，`auto` 会自动下载并校验 SHA-256，然后继续生成。
+
+```text
+ComfyUI/
+  models/
+    checkpoints/ace_music_v1_flash_int8_convrot.safetensors
+    LLM/
+    loras/ace_music_flash/
+    audio_encoders/sheetsage2_bf16.safetensors
+    ace_music_flash/
+      Qwen3-ASR-1.7B/
+      Qwen3-ForcedAligner-0.6B/
+      whisper-large-v3-turbo/
+      MelBandRoformer.ckpt
+```
+
+其他文件只供相应工具使用。[可选模型列表](NOTICE.md#optional-downloads)列出了下载大小、文件名和许可。
+
+### 将检查点放在其他磁盘
+
+手动安装时可将 `ace_music_v1_flash_int8_convrot.safetensors` 放入 `ComfyUI/models/checkpoints/`。如果模型已在其他磁盘，可保留原文件并任选以下方式。
+
+- 在 `models/checkpoints/` 下创建文件符号链接，链接名以 `.safetensors` 结尾。
+- 在 `models/checkpoints/` 下创建目录符号链接或 Windows 目录联接（junction）。例如，若 `models/checkpoints/Flash` 指向 `D:\Music\Models`，请在 **Options > checkpoint** 中选择 `Flash\ace_music_v1_flash_int8_convrot.safetensors`。
+- 在 `extra_model_paths.yaml` 的 `checkpoints` 项下配置外部目录并重启 ComfyUI。
+
+请选择 ComfyUI 列表中的相对路径。绝对路径和 `..` 均不可用。`checkpoint=auto` 优先查找标准文件名，再查找其他兼容的 Flash 检查点。手动选择的文件必须存在。要离线检查安装，请给每个需要模型的节点连接 **Options** 并设置 `download=off`。
+
+如果链接失效，请检查磁盘是否可用以及目标文件是否存在。若目标文件或临时文件 `.part` 是符号链接，下载器将拒绝写入。若出现 `Invalid or incomplete ACE Music V1 Flash checkpoint`，请确认目标文件是完整的 Flash 检查点。符号链接和普通文件采用相同的内容检查。
+
+### 环境变量
+
+| 变量 | 作用 |
+| --- | --- |
+| `ACE_FLASH_MODELS_ROOT` | 添加 GGUF 搜索根目录。若目录存在，辅助模型只在其中查找。Flash 仍使用 ComfyUI 的检查点目录。 |
+| `ACE_FLASH_OLLAMA_MODELS` | Ollama 模型目录。 |
+| `ACE_FLASH_LLAMA_BIN` | llama.cpp 可执行文件路径，也可以写入 `user/ace_music_flash/llama_bin.txt`。 |
+| `ACE_FLASH_SERVICE_PORT` | 本机 `acemusic` 端口，默认为 `23765`。 |
+| `ACE_FLASH_CONSOLE_PROGRESS=0` | 隐藏额外的控制台进度条。 |
+| `ACE_FLASH_ALLOW_REMOTE_EDITS=1` | 允许远程修改目录和操作文件。共享服务器请勿设置。 |
+
+## 使用说明
+
 新示例使用 Save Audio (Advanced)，旧版可换成 Save Audio。辅助模型使用 ComfyUI 的 PyTorch、torchaudio 和 safetensors。**low_vram** 降低语音识别和对齐的显存需求。**device** 和 **keep_model_loaded** 控制辅助模型。离线时请给每个相关节点连接 download=off 的 Options。[下载大小、目录和许可](NOTICE.md#optional-downloads)。普通 Flash 生成无需这些辅助权重。
 
-环境变量见 [英文说明](README.md)。请参阅[代码来源](NOTICE.md)和[模型许可证](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE)。
+如果更新后编辑按钮消失，请重启 ComfyUI 服务端并刷新页面。服务连接出错时，请在运行 ComfyUI 的电脑上检查 `acemusic ps`。
+
+## 许可证
+
+节点包采用 [GNU GPL v3](LICENSE)。[ACE Music](https://acemusic.ai) 权重遵循单独的[社区许可证](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE)。代码来源、第三方许可和辅助模型条款请参阅 [NOTICE](NOTICE.md)。

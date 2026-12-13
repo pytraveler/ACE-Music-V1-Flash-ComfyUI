@@ -310,8 +310,7 @@ const TRACK_NOTE = "Listen to the score before applying changes.";
 const TRACK_APPLY = "Sing the changed bars";
 
 const TRACK_APPLY_WHY =
-    "Puts the change on the track's list: the bars whose notes changed, as one edit, or one edit "
-    + "a place when they lie far apart. Render sings them.";
+    "Change notes within the selected bars. Render sings the whole selection.";
 
 const TRACK_BACK = "Back to the song's notes";
 

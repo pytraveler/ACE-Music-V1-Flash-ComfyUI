@@ -45,7 +45,13 @@ class Session:
         if pinned and choice == "auto":
             choice = pinned
         self.name, path = checkpoints.resolve(choice, opts["download"], self.progress)
+        self.weight_stamp = list(checkpoints.fingerprint(path)[1:3])
         self.model, self.clip, self.vae = self.backend.load(self.name, path)
+        self.adapters = []
+        if opts.get("loras"):
+            from .adapters import apply
+
+            self.model, self.clip, self.adapters = apply(self.model, self.clip, opts["loras"])
         self.ops = self.backend.ops
 
     def plan(self, caption, lyrics, duration, seed, abc, yaml, force=False):
@@ -90,7 +96,7 @@ class Session:
             return separator_weights(self.opts, self.progress.node_id, self.progress)
         return None
 
-    def render(self, plan, score_abc="", plan_yaml=""):
+    def render(self, plan, score_abc="", plan_yaml="", splice=None):
         from comfyui_version import __version__
         from nodes import ConditioningZeroOut
 
@@ -115,9 +121,16 @@ class Session:
         if tempo and meta.get("bpm") and str(meta["bpm"]) != tempo[1]:
             announce(self.progress.node_id, [("warn", f"ABC tempo {tempo[1]}. DiT uses plan BPM {meta['bpm']}.")])
         stage(self.progress, "Generating music tokens")
+        if splice and self.backend.name != "bundled":
+            raise ValueError("Local token edits require the bundled Flash backend.")
         cond, seconds = self.ops.TextEncodeAceMusicFlash.execute(
             self.clip, cap, lyrics, limit, seed, use_abc=False, abc=abc, plan_mode=mode(opts, yaml),
-            loop_depth=opts["loop_depth"], **sampling(opts, "music")).result
+            loop_depth=opts["loop_depth"], **sampling(opts, "music"),
+            **({"splice": splice} if splice else {})).result
+        resolved = cond[0][1].pop("resolved_plan", "")
+        if resolved and not yaml:
+            yaml = resolved
+            meta = plan_data(yaml)
         count = cond[0][1]["audio_codes"].shape[-1]
         latent = self.ops.EmptyAceMusicFlashLatentAudio.execute(seconds, 1).result[0]
         if list(latent["samples"].shape) != [1, 128, count]:
@@ -130,17 +143,18 @@ class Session:
                     model_name=self.name, sampler_seed=sampler_seed, music_seed=(seed + 1) % (2 ** 64),
                     score_source="edited" if score_abc.strip() else plan["score_source"],
                     effective_caption=(meta.get("caption") or cap) if yaml.strip() else None,
-                    backend_requested=opts["backend"], backend_used=self.backend.name,
+                    applied_loras=self.adapters, backend_requested=opts["backend"], backend_used=self.backend.name,
                     backend_revision=self.backend.revision, backend_reason=self.backend.reason,
                     comfyui_version=__version__, steps=opts["steps"], cfg=opts["cfg"],
                     sampler="ab3", scheduler="simple", denoise=1.0, render_options=opts,
                     code_count=count, code_seconds=seconds, latent_shape=list(samples["samples"].shape),
                     render_seconds=round(time.perf_counter() - start, 3))
         data = dict(format="ace-flash-latents/1", samples=samples, info=info, decoder="flash-48k-v1")
-        audio, text = self.decode(data, separator)
+        data["audio_codes"] = cond[0][1]["audio_codes"].reshape(-1).tolist()
+        audio, text = self.decode(data, separator, getattr(self, "origin", "Render Plan"))
         return audio, data, text
 
-    def decode(self, data, separator=None):
+    def decode(self, data, separator=None, origin="Decode Latents"):
         import torch
         from comfy_extras.nodes_audio import VAEDecodeAudio
 
@@ -163,6 +177,19 @@ class Session:
 
             stage(self.progress, "Separating vocals")
             audio = voice_of(audio, self.opts, self.progress.node_id, self.progress, separator)
+        if self.opts["save_song"]:
+            from . import songs
+
+            try:
+                info["weight_stamp"] = self.weight_stamp
+                saved = dict(info, audio_codes=data["audio_codes"]) if "audio_codes" in data else info
+                key = songs.generated(audio, saved, origin, data.get("song_key", ""))
+                info["song_key"] = key
+                if origin != "Decode Latents":
+                    data["song_key"] = key
+            except Exception as error:
+                songs.LOG.warning("ACE library save failed", exc_info=True)
+                announce(self.progress.node_id, [("warn", f"Saved songs could not keep this audio. {error}")])
         self.progress.finish("ACE Flash ready")
         return audio, json.dumps(info, ensure_ascii=False, indent=2)
 

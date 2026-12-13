@@ -112,7 +112,11 @@ class TextEncodeAceMusicFlash(IO.ComfyNode):
         plan = flash_plan_text(plan_mode, widgets)
         tokens = clip.tokenize(caption, lyrics=lyrics, duration=duration, seed=seed, plan=plan, use_abc=use_abc, abc=abc,
                                sampling=flash_sampling(widgets, "music", "plan", "abc"), loop_depth=loop_depth)
+        if widgets.get("splice"):
+            tokens["splice"] = widgets["splice"]
         conditioning = clip.encode_from_tokens_scheduled(tokens)
+        if "resolved_plan" in tokens:
+            conditioning[0][1]["resolved_plan"] = tokens["resolved_plan"]
         return IO.NodeOutput(conditioning, conditioning[0][1]["audio_codes"].shape[-1] / FRAMES_PER_SECOND)
 
 

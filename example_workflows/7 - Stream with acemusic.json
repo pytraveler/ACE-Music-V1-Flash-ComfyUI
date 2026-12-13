@@ -1,0 +1,231 @@
+{
+  "id": "3a766bdd-6626-4d3b-9727-5d04bd6d6a8c",
+  "revision": 0,
+  "last_node_id": 3,
+  "last_link_id": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "AceFlashService",
+      "pos": [
+        200,
+        130
+      ],
+      "size": [
+        450,
+        580
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "AceFlashService"
+      },
+      "inputs": [
+        {
+          "name": "mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "mode"
+          },
+          "link": null
+        },
+        {
+          "name": "caption",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "caption"
+          }
+        },
+        {
+          "name": "lyrics",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "lyrics"
+          }
+        },
+        {
+          "name": "duration",
+          "type": "FLOAT",
+          "widget": {
+            "name": "duration"
+          },
+          "link": null
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "name": "abc",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "abc"
+          },
+          "link": null
+        },
+        {
+          "name": "save_song",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "save_song"
+          },
+          "link": null
+        },
+        {
+          "name": "seconds",
+          "type": "FLOAT",
+          "widget": {
+            "name": "seconds"
+          },
+          "link": null
+        },
+        {
+          "name": "song_key",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "song_key"
+          },
+          "link": null
+        },
+        {
+          "name": "score_abc",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "score_abc"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "generation_info",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "score_abc",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "song_key",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "session_id",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "generate",
+        "Warm jazz piano, brushed drums",
+        "",
+        48,
+        7,
+        "fixed",
+        false,
+        true,
+        8,
+        "",
+        ""
+      ]
+    },
+    {
+      "id": 2,
+      "type": "PreviewAudio",
+      "pos": [
+        755,
+        180
+      ],
+      "size": [
+        365.0044921875,
+        88
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAudio"
+      },
+      "inputs": [
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 1
+        },
+        {
+          "name": "audioUI",
+          "type": "AUDIO_UI",
+          "widget": {
+            "name": "audioUI"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": null
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 3,
+      "type": "Note",
+      "pos": [
+        755,
+        400
+      ],
+      "size": [
+        370,
+        166
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "title": "Optional local service",
+      "widgets_values": [
+        "Start acemusic on this computer before Run. Click Listen during generation. Pause and Resume control the service.\n\nFor a new ending, choose retake audio, select the original in Saved songs, set seconds and change the seed."
+      ],
+      "color": "#432",
+      "bgcolor": "#653"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "AUDIO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

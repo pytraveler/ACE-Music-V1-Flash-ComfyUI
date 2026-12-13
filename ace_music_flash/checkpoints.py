@@ -1,7 +1,6 @@
 """Resolve only complete Flash checkpoints from ComfyUI's model roots."""
 
 import json
-import os
 import tempfile
 import threading
 from functools import lru_cache
@@ -34,11 +33,11 @@ def roots():
 
 def fingerprint(path):
     stat = path.stat()
-    return str(path), stat.st_size, stat.st_mtime_ns, stat.st_ino
+    return str(path), stat.st_size, stat.st_mtime_ns, (stat.st_dev, stat.st_ino)
 
 
 @lru_cache(maxsize=1024)
-def compatible(path, size, mtime, inode):
+def compatible(path, size, mtime, file_id):
     """Check a bounded header and the end of the data without loading tensors."""
     try:
         with open(path, "rb") as stream:
@@ -58,14 +57,13 @@ def compatible(path, size, mtime, inode):
 
 
 def locate(name):
-    if (not name or PureWindowsPath(name).anchor or ":" in name or
+    """Validate the workflow name before following user-installed links for reads."""
+    if (not isinstance(name, str) or not name or "\0" in name or PureWindowsPath(name).anchor or ":" in name or
             ".." in PureWindowsPath(name).parts or not name.lower().endswith(".safetensors")):
         raise ValueError(f"Expected a relative Flash checkpoint name, got {name!r}")
     for directory in roots():
         path = directory / name
         if path.is_file():
-            if not path.resolve().is_relative_to(directory.resolve()):
-                raise ValueError("Checkpoint is outside its configured folder")
             if not compatible(*fingerprint(path)):
                 raise ValueError(f"Invalid or incomplete ACE Music V1 Flash checkpoint: {name}")
             return path

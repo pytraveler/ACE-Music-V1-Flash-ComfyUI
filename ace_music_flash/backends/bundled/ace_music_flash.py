@@ -162,7 +162,7 @@ class FlashLM(Qwen35Transformer):
         prefetch.prefetch_queue_pop(queue, device, None, malloc_scope="block")
         return self.norm(x[:, -1:])
 
-    def generate_stage(self, prefix, limit, stage, seed, device, dtype, tokenizer, sampling=None, loop_depth=2):
+    def generate_stage(self, prefix, limit, stage, seed, device, dtype, tokenizer, sampling=None, loop_depth=2, fixed=False):
         music = stage == "music"
         k, p, temperature, window, penalty = sampling or SAMPLING_DEFAULTS[stage]
         k = k if k > 0 else VOCAB
@@ -202,6 +202,8 @@ class FlashLM(Qwen35Transformer):
             def sample():
                 if music:
                     logits.copy_(F.linear(head_input, head).flatten())
+                    if fixed:
+                        logits[:len(STOPS)].fill_(-math.inf)
                 else:
                     with comfy.ops.CastBiasWeightContext(self.embed_tokens, head_input, offloadable=True) as (weight, _):
                         head_weight = weight[:STOPS[0]] if stage == "abc" else weight
@@ -292,7 +294,20 @@ class AceMusicFlashTextEncoder(nn.Module):
         tokenizer = tokens["tokenizer"].lm
         ids = tokenizer.encode(prefix, add_special_tokens=False).ids
         sampling = sampling or tokens.get("sampling", {}).get(stage)
-        return self.lm.generate_stage(ids, limit, stage, seed % (2 ** 64), device, dtype, tokenizer, sampling, tokens.get("loop_depth", 2))
+        splice = tokens.get("splice") if stage == "music" else None
+        if splice:
+            left, length, right = splice
+            if not length:
+                return left + right
+            ids.extend(MUSIC_START + code for code in left)
+            limit = length
+        result = self.lm.generate_stage(ids, limit, stage, seed % (2 ** 64), device, dtype, tokenizer,
+                                        sampling, tokens.get("loop_depth", 2), fixed=bool(splice))
+        if splice:
+            if len(result) != length:
+                raise ValueError("ACE Flash could not fit the requested edit into its context.")
+            return left + result + right
+        return result
 
     def _plan(self, tokens):
         plan = tokens["plan"].strip()
@@ -354,6 +369,7 @@ class AceMusicFlashTextEncoder(nn.Module):
 
     def encode_token_weights(self, tokens):
         plan, meta = self._plan(tokens)
+        tokens["resolved_plan"] = plan
         prefix = tokens["chat"] + plan
         if tokens["use_abc"]:
             score = tokens["abc"]

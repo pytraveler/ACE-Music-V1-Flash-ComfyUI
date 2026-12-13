@@ -9,7 +9,7 @@ import * as sheet from "./aceflash_sheet.js";
 
 const TRANSCRIBE = "AceFlashTranscribe";
 const LOAD_MIDI = "AceFlashLoadMidi";
-const NODES = ["AceFlashGenerateSong", "AceFlashPlan", "AceFlashPlanBatch", TRANSCRIBE, LOAD_MIDI];
+const NODES = ["AceFlashService", "AceFlashGenerateSong", "AceFlashPlan", "AceFlashPlanBatch", TRANSCRIBE, LOAD_MIDI];
 const LYRICS_UI = "aceflash_lyrics";
 const TRACK_UI = "aceflash_track";
 const STYLE = "caption";

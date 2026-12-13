@@ -10,7 +10,14 @@ The source of the bundled Flash engine is
 Changes on 2026-12-12 in ace_music_flash/backends/bundled include local imports,
 a private loader, interruption checks and a private AB3 sampler.
 On 2026-12-13 the bundled text encoder gained a stage-local KV cache for
-Dynamic VRAM configurations without prefetch.
+Dynamic VRAM configurations without prefetch. The private music encoder also
+supports reusing saved music codes, fixed-length token edits and plan capture.
+Local edit tools reuse the YuE2 score and timeline components. Experimental
+LoRA support uses ComfyUI patchers. Check each adapter's license separately.
+Automatic phrase timing for New words can download Qwen3-ForcedAligner.
+If Qwen3-ASR is installed, New words also checks phrases up to 30 seconds.
+Optional take evaluation uses locally installed SheetSage2 and Qwen3-ASR.
+Break uses Mel-Band RoFormer. The auxiliary model terms below still apply.
 
 | Local module | Upstream source |
 | --- | --- |
@@ -27,6 +34,9 @@ under Apache-2.0 (licenses/Apache-2.0.txt). Some components originated in
 by the same author. Changes include ACE-specific namespaces, model selection,
 checksum checks, prompts, node contracts, tests and release rules.
 No YuE2 weights or music generation code are included.
+
+The track editor, edit list and Saved songs interface use the same source revision,
+with ACE recording IDs, local PCM playback and deterministic audio edits.
 
 The song and score editors, MIDI support, ABC reconstruction, lyric placement,
 music fixtures and associated tests were adapted from the same YuE2-ComfyUI

@@ -1,0 +1,322 @@
+{
+  "id": "095891db-b5cc-44ee-b423-6463ebf9af5e",
+  "revision": 0,
+  "last_node_id": 4,
+  "last_link_id": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "AceFlashGenerateSong",
+      "pos": [
+        80,
+        130
+      ],
+      "size": [
+        420,
+        455
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "AceFlashGenerateSong"
+      },
+      "inputs": [
+        {
+          "localized_name": "caption",
+          "name": "caption",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "caption"
+          }
+        },
+        {
+          "localized_name": "lyrics",
+          "name": "lyrics",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "lyrics"
+          }
+        },
+        {
+          "localized_name": "duration",
+          "name": "duration",
+          "type": "FLOAT",
+          "widget": {
+            "name": "duration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "seed",
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "score_abc",
+          "name": "score_abc",
+          "shape": 7,
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "score_abc"
+          }
+        },
+        {
+          "localized_name": "options",
+          "name": "options",
+          "shape": 7,
+          "type": "ACE_FLASH_OPTIONS",
+          "link": null
+        },
+        {
+          "localized_name": "plan_yaml",
+          "name": "plan_yaml",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "plan_yaml"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            1
+          ]
+        },
+        {
+          "localized_name": "score_abc",
+          "name": "score_abc",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "localized_name": "generation_info",
+          "name": "generation_info",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "Acoustic pop, gentle female vocals in Russian, piano and guitar, 100 bpm, C major",
+        "[Verse]\n\u041d\u0430 \u0442\u0440\u0430\u043c\u0432\u0430\u0439\u043d\u044b\u0445 \u043f\u0440\u043e\u0432\u043e\u0434\u0430\u0445\n\u0414\u043e\u0436\u0434\u044c \u0438\u0433\u0440\u0430\u0435\u0442 \u0434\u043e \u0443\u0442\u0440\u0430.\n\u042f \u0440\u0438\u0441\u0443\u044e \u043d\u0430 \u0441\u0442\u0435\u043a\u043b\u0435\n\u0414\u0432\u0430 \u043e\u043a\u043e\u0448\u043a\u0430 \u0432 \u0434\u0435\u043a\u0430\u0431\u0440\u0435.\n\n[Chorus]\n\u0421\u0432\u0435\u0442 \u0432 \u043e\u043a\u043d\u0435, \u0441\u0432\u0435\u0442 \u0432 \u043e\u043a\u043d\u0435,\n\u041f\u043e\u0435\u0437\u0436\u0430\u0439 \u0441\u043e \u043c\u043d\u043e\u0439 \u043a \u0432\u0435\u0441\u043d\u0435!",
+        30,
+        7,
+        "fixed",
+        "",
+        ""
+      ]
+    },
+    {
+      "id": 2,
+      "type": "AceFlashEditTrack",
+      "pos": [
+        555,
+        130
+      ],
+      "size": [
+        400,
+        285
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "AceFlashEditTrack"
+      },
+      "inputs": [
+        {
+          "localized_name": "takes",
+          "name": "takes",
+          "type": "INT",
+          "widget": {
+            "name": "takes"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 1
+        },
+        {
+          "localized_name": "edits",
+          "name": "edits",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "edits"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "options",
+          "name": "options",
+          "shape": 7,
+          "type": "ACE_FLASH_OPTIONS",
+          "link": null
+        },
+        {
+          "localized_name": "song_key",
+          "name": "song_key",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "song_key"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "use_audio",
+          "name": "use_audio",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "use_audio"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "align_lyrics",
+          "name": "align_lyrics",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "align_lyrics"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "evaluate",
+          "name": "evaluate",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "evaluate"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "widgets_values": [
+        2,
+        "",
+        "",
+        true,
+        false,
+        false
+      ]
+    },
+    {
+      "id": 3,
+      "type": "PreviewAudio",
+      "pos": [
+        1010,
+        130
+      ],
+      "size": [
+        300,
+        145
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAudio"
+      },
+      "inputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 2
+        },
+        {
+          "localized_name": "audioUI",
+          "name": "audioUI",
+          "type": "AUDIO_UI",
+          "widget": {
+            "name": "audioUI"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "links": null
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 4,
+      "type": "Note",
+      "pos": [
+        80,
+        655
+      ],
+      "size": [
+        425,
+        139
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "Run once, then open Edit track. Click a lyric line on the right to replace it, or select bars and click Retake below the waveform. Render and compare takes. Use take as source before the next change. Saved songs also works without the generator."
+      ],
+      "color": "#432",
+      "bgcolor": "#653"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      1,
+      "AUDIO"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "AUDIO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

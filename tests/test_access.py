@@ -164,3 +164,38 @@ def test_the_lists_say_whether_the_browser_may_change_them(server):
     assert [args for what, args, _kwargs in done if what == "listing"] == [(False,), (True,)]
     assert writers_far["local"] is False and writers_far["refused"] == access.REMOTE
     assert writers_here["local"] is True and writers_here["refused"] == ""
+
+
+def test_song_routes_and_playback_are_local(server, tmp_path, monkeypatch):
+    from ace_music_flash import paths, songs
+
+    monkeypatch.setattr(paths, "user_dir", lambda: str(tmp_path))
+    run, _ = server
+
+    async def calls(client):
+        headers = {"Host": "comfy.example:8188"}
+        assert (await client.post("/ace-flash/stream", json={}, headers=headers)).status == 403
+        assert (await client.post("/ace-flash/stream", json={"token": "unknown"})).status == 400
+        for action in ("list", "open", "note", "delete", "clear", "usage"):
+            response = await client.post("/ace-flash/songs", json={"action": action}, headers=headers)
+            assert response.status == 403
+        for path in ("/ace-flash/sound", "/ace-flash/sound/selection"):
+            assert (await client.get(path, headers=headers)).status == 403
+        assert not list(tmp_path.iterdir())
+        response = await client.post("/ace-flash/songs", json={"action": "open", "id": "../song"})
+        assert response.status == 400
+        response = await client.post("/ace-flash/songs", json={"action": "usage"})
+        assert await response.json() == {"ok": True, "limit": songs.DISK_BYTES, "cache": 0}
+        monkeypatch.setattr(songs, "read", lambda key, audio: {
+            "id": key, "info": {"lyrics": "A song", "private": "omit"}, "bars": [[0, "verse", 0, 1]]})
+        response = await client.post("/ace-flash/songs", json={"action": "open", "id": "test"})
+        assert (await response.json())["song"] == {
+            "id": "test", "lyrics": "A song", "local_edit": False, "caption": "", "bars": [[0, "verse", 0, 1]]}
+        monkeypatch.setattr(songs, "sound", lambda *args: b"0123456789")
+        for value, expected in (("2-4", b"234"), ("8-", b"89"), ("-3", b"789")):
+            response = await client.get("/ace-flash/sound?id=test", headers={"Range": "bytes=" + value})
+            assert response.status == 206 and await response.read() == expected
+        response = await client.get("/ace-flash/sound?id=test", headers={"Range": "bytes=10-"})
+        assert response.status == 416
+
+    run(calls)

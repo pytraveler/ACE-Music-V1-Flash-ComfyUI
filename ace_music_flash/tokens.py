@@ -7,7 +7,7 @@ from . import checkpoints
 
 
 @lru_cache(maxsize=1)
-def _load(path, size, mtime, inode):
+def _load(path, size, mtime, file_id):
     from tokenizers import Tokenizer
 
     with open(path, "rb") as stream:

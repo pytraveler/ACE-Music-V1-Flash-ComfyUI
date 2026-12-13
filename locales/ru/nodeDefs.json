@@ -75,6 +75,9 @@
       },
       "keep_model_loaded": {
         "name": "Оставить вспомогательные модели в памяти"
+      },
+      "save_song": {
+        "name": "Сохранять песню в библиотеке"
       }
     }
   },
@@ -284,6 +287,87 @@
     "inputs": {
       "audio": {
         "name": "Запись"
+      },
+      "options": {
+        "name": "Настройки"
+      }
+    }
+  },
+  "AceFlashEditTrack": {
+    "display_name": "ACE Flash Монтаж трека",
+    "inputs": {
+      "audio": {
+        "name": "Запись"
+      },
+      "takes": {
+        "name": "Дубли"
+      },
+      "options": {
+        "name": "Настройки"
+      },
+      "use_audio": {
+        "name": "Брать звук со входа"
+      },
+      "align_lyrics": {
+        "name": "Определить время слов"
+      },
+      "song_key": {
+        "name": "Код песни"
+      },
+      "edits": {
+        "name": "Правки"
+      },
+      "evaluate": {
+        "name": "Оценивать ноты и слова"
+      }
+    }
+  },
+  "AceFlashService": {
+    "display_name": "ACE Flash Сервис acemusic",
+    "inputs": {
+      "mode": {
+        "name": "Режим"
+      },
+      "caption": {
+        "name": "Описание"
+      },
+      "lyrics": {
+        "name": "Текст песни"
+      },
+      "duration": {
+        "name": "Длительность"
+      },
+      "seed": {
+        "name": "Сид"
+      },
+      "abc": {
+        "name": "Создать партитуру"
+      },
+      "save_song": {
+        "name": "Сохранить в библиотеке"
+      },
+      "seconds": {
+        "name": "Начало дубля, с"
+      },
+      "song_key": {
+        "name": "Код песни"
+      },
+      "score_abc": {
+        "name": "Партитура или начало ABC"
+      }
+    }
+  },
+  "AceFlashLoRA": {
+    "display_name": "ACE Flash LoRA",
+    "inputs": {
+      "adapter": {
+        "name": "Адаптер"
+      },
+      "dit": {
+        "name": "Сила DiT"
+      },
+      "lm": {
+        "name": "Сила LM"
       },
       "options": {
         "name": "Настройки"

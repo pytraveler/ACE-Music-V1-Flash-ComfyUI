@@ -47,10 +47,68 @@ def test_local_renamed_and_replaced(folder):
 
 
 @pytest.mark.parametrize("name", ["../a.safetensors", "D:/a.safetensors", "//host/a.safetensors",
-                                  r"..\a.safetensors", "/etc/x.safetensors", "weights.ckpt"])
+                                  r"..\a.safetensors", "/etc/x.safetensors", "weights.ckpt",
+                                  r"sub\../a.safetensors", "file:stream.safetensors",
+                                  "a\0b.safetensors", None])
 def test_relative_only(folder, name):
     with pytest.raises(ValueError):
         ck.resolve(name)
+
+
+def link_to(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows requires permission to create symbolic links")
+        raise
+
+
+def test_checkpoint_file_link(folder, monkeypatch):
+    outside = folder / "archive"
+    outside.mkdir()
+    target = outside / "model.safetensors"
+    target.write_bytes(header())
+    models = folder / "checkpoints"
+    models.mkdir()
+    monkeypatch.setattr(ck, "roots", lambda: [models])
+    monkeypatch.setattr(sys.modules["folder_paths"], "get_filename_list", lambda _: [ck.NAME])
+    link = models / ck.NAME
+    link_to(link, target)
+    assert ck.choices() == [ck.NAME]
+    assert ck.resolve() == ck.resolve(ck.NAME, "off") == (ck.NAME, link)
+    target.write_bytes(header()[:-1])
+    assert ck.choices() == []
+    with pytest.raises(ValueError, match="Invalid or incomplete"):
+        ck.resolve()
+    assert target.read_bytes() == header()[:-1]
+    link.unlink()
+    link.write_bytes(header())
+    assert ck.resolve() == (ck.NAME, link)
+
+
+def test_checkpoint_directory_link(folder, monkeypatch):
+    models = folder / "checkpoints"
+    models.mkdir()
+    archive = folder / "archive"
+    archive.mkdir()
+    (archive / ck.NAME).write_bytes(header())
+    monkeypatch.setattr(ck, "roots", lambda: [models])
+    link_to(models / "remote", archive)
+    name = "remote/" + ck.NAME
+    assert ck.resolve(name, "off") == (name, models / name)
+    with pytest.raises(ValueError, match="relative"):
+        ck.resolve("remote/../archive/" + ck.NAME)
+
+
+@pytest.mark.parametrize("suffix", ["", ".part"])
+def test_no_download_through_link(folder, suffix):
+    target = folder / "missing"
+    link = folder / (ck.NAME + suffix)
+    link_to(link, target)
+    with pytest.raises(ValueError, match="symbolic link"):
+        ck.resolve()
+    assert link.is_symlink() and not target.exists()
 
 
 def test_one_transfer_and_resume(folder, monkeypatch):
@@ -109,6 +167,13 @@ def test_backend_resolution(monkeypatch):
     assert resolve.resolve("auto").name == "bundled"
     with pytest.raises(RuntimeError, match="Native"):
         resolve.resolve("native")
+    def partial():
+        raise RuntimeError("Missing native AB3")
+
+    monkeypatch.setattr(resolve.native, "operations", partial)
+    assert resolve.resolve("auto").name == "bundled"
+    with pytest.raises(RuntimeError, match="Missing native AB3"):
+        resolve.resolve("native")
     monkeypatch.setattr(resolve, "bundled", absent)
     with pytest.raises(RuntimeError, match="Bundled"):
         resolve.resolve("auto")
@@ -119,7 +184,7 @@ def test_schemas_and_metadata(folder):
     fields = {**spec["required"], **spec["optional"]}
     defaults = {k: v[1]["default"] if len(v) > 1 else v[0][0] for k, v in fields.items()}
     assert defaults == DEFAULTS == nodes.Options().build()[0]
-    assert len(nodes.NODE_CLASS_MAPPINGS) == 12
+    assert len(nodes.NODE_CLASS_MAPPINGS) == 15
     info = dict(format="ace-flash-info/1", lm_seed=0, sampler_seed=2**53-1, steps=15,
                 lyrics="test", caption="cap", model_name="flash", score_abc="abc", plan_yaml=None)
     out = nodes.GenerationInfo().parse(json.dumps(info))

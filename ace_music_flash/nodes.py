@@ -3,6 +3,9 @@
 import json
 
 from . import checkpoints, edits, generation
+from .edit_track import EditTrack
+from .service import Service
+from .adapters import LoRA
 from .load_midi import LoadMidi
 from .transcribe import Transcribe
 from .vocals_only import VocalsOnly
@@ -76,6 +79,8 @@ class Options:
             "Pack Qwen3-ASR layers and reduce peak memory during speech recognition and alignment."})
         fields["keep_model_loaded"] = ("BOOLEAN", {"default": False, "tooltip":
             "Keep auxiliary models between runs. Unload Models releases them."})
+        fields["save_song"] = ("BOOLEAN", {"default": DEFAULTS["save_song"], "tooltip":
+            "Keep generated audio, score and settings in the local Saved songs library (8 GiB)."})
         return {"required": required, "optional": fields}
 
     def build(self, **values):
@@ -117,6 +122,7 @@ class GenerateSong(CheckpointInput):
         plan = run.plan(caption, lyrics, duration, seed, score_abc, plan_yaml)
         if edited:
             plan["score_source"] = "edited"
+        run.origin = "Generate Song"
         audio, data, info = run.render(plan)
         ui = {} if edited else edits.score_ui(plan)
         return {"ui": {**ui, "ace_flash_plan": [info]}, "result": (audio, data["info"]["score_abc"], info)}
@@ -215,10 +221,12 @@ class DecodeLatents:
         generation.check_version(latents, "latents")
         info = latents["info"]
         opts = dict(info["render_options"], backend=info["backend_used"])
-        for key in ("vocals_only", "device", "keep_model_loaded", "download"):
+        for key in ("vocals_only", "device", "keep_model_loaded", "download", "save_song"):
             if key in (options or {}):
                 opts[key] = options[key]
-        return generation.Session(opts, unique_id, info["model_name"]).decode(latents)
+        decoder_options = dict(opts)
+        decoder_options.pop("loras", None)
+        return generation.Session(decoder_options, unique_id, info["model_name"]).decode(latents)
 
 
 class GenerationInfo:
@@ -243,10 +251,11 @@ class GenerationInfo:
 
 
 NODES = (GenerateSong, Options, Plan, PlanBatch, SelectPlan, RenderPlan, DecodeLatents, GenerationInfo, WriteSong, LoadMidi,
-         Transcribe, VocalsOnly)
+         Transcribe, VocalsOnly, EditTrack, Service, LoRA)
 NODE_CLASS_MAPPINGS = {"AceFlash" + cls.__name__: cls for cls in NODES}
 NODE_DISPLAY_NAME_MAPPINGS = dict(zip(NODE_CLASS_MAPPINGS, (
     "ACE Flash Generate Song", "ACE Flash Options", "ACE Flash Plan", "ACE Flash Plan Batch",
     "ACE Flash Select Plan", "ACE Flash Render Plan", "ACE Flash Decode Latents", "ACE Flash Generation Info",
-    "ACE Flash Write Song", "ACE Flash Load MIDI", "ACE Flash Transcribe", "ACE Flash Vocals Only",
+    "ACE Flash Write Song", "ACE Flash Load MIDI", "ACE Flash Transcribe", "ACE Flash Vocals Only", "ACE Flash Edit Track",
+    "ACE Flash Service", "ACE Flash LoRA",
 )))

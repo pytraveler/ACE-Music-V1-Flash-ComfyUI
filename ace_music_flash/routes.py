@@ -330,12 +330,14 @@ async def release_on_free(request, response):
         if body.get("unload_models") or body.get("free_memory"):
             from . import llm
             from .backends.resolve import _load
+            from .service import PREVIEWS
 
             from .asr import runtime as speech
             from .sheetsage import runtime as score
             from .vocals import runtime as vocals
             from .whisper import runtime as whisper
 
+            PREVIEWS.clear()
             _load.cache_clear()
             for model in (speech, score, vocals, whisper):
                 if model.is_loaded():
@@ -387,6 +389,89 @@ def register() -> None:
                 return web.json_response({"ok": False, "error": "Score too long."}, status=413)
             payload, status = await asyncio.to_thread(work, body)
             return web.json_response(payload, status=status)
+
+    from . import songs
+
+    def track(body):
+        if not isinstance(body, dict):
+            return {"ok": False, "error": "Expected a song request."}, 400
+        try:
+            action, key = body.get("action"), body.get("id")
+            if action == "open":
+                meta = songs.read(key, audio=False)
+                song = {k: v for k, v in meta.items() if k != "info"}
+                song["lyrics"] = meta["info"].get("lyrics", "")
+                from . import retakes
+                song["local_edit"] = retakes.available(meta)
+                song["caption"] = meta["info"].get("caption", "")
+                if song["local_edit"] or meta.get("origin") == "acemusic":
+                    song["score_abc"] = meta["info"].get("score_abc", "")
+                return {"ok": True, "song": song}, 200
+            if action == "note" and isinstance(body.get("note"), str):
+                songs.update(key, note=body["note"])
+            elif action == "delete":
+                songs.update(key, family=body.get("family") is True)
+            elif action == "clear":
+                with songs.LOCK:
+                    songs.SOUNDS.clear()
+            elif action not in ("list", "usage"):
+                raise ValueError("Invalid library request.")
+            with songs.LOCK:
+                cached = sum(map(len, songs.SOUNDS.values()))
+            result = {"ok": True, "cache": cached, "limit": songs.DISK_BYTES}
+            if action != "usage":
+                result["songs"] = songs.listing()
+            return result, 200
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}, 400
+
+    editor("/songs", track, local=True)
+
+    @routes.post(PREFIX + "/stream")
+    async def stream(request):
+        from .service import PREVIEWS
+
+        denial = refused(request)
+        if denial is not None:
+            return denial
+        try:
+            data = await asyncio.to_thread(PREVIEWS.handle, await body_of(request))
+            if data is None:
+                return web.json_response({"ok": True})
+            return web.Response(body=data, content_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+        except (ValueError, KeyError, ConnectionError) as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+    @routes.get(PREFIX + "/sound")
+    @routes.get(PREFIX + "/sound/selection")
+    async def sound(request):
+        denial = refused(request)
+        if denial is not None:
+            return denial
+        try:
+            key = request.query["id"]
+            selection = None
+            if request.path.endswith("/selection"):
+                selection = request.query["start"], request.query["end"]
+            blob = await asyncio.to_thread(songs.sound, key, selection)
+        except (ValueError, KeyError, OverflowError) as error:
+            return web.json_response({"ok": False, "error": str(error)}, status=400)
+        headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, no-store"}
+        if selection:
+            headers["Content-Disposition"] = f'attachment; filename="ACE-{key[:10]}.wav"'
+        status = 200
+        if "Range" in request.headers:
+            length = len(blob)
+            try:
+                start, stop, _ = request.http_range.indices(length)
+                if start >= stop or request.headers["Range"] == "bytes=-0":
+                    raise ValueError
+            except ValueError:
+                return web.Response(status=416, headers={"Content-Range": f"bytes */{length}"})
+            status = 206
+            headers["Content-Range"] = f"bytes {start}-{stop - 1}/{length}"
+            blob = blob[start:stop]
+        return web.Response(body=blob, content_type="audio/wav", status=status, headers=headers)
 
     editor("/midi/tracks", answer_midi_tracks, local=True)
     editor("/tokens", answer_tokens)
