@@ -6,7 +6,7 @@ import time
 
 from . import checkpoints
 from .backends.resolve import resolve
-from .constants import DEFAULTS, FIELDS
+from .constants import DEFAULTS, FIELDS, SAMPLERS, SCHEDULERS
 from .planning import check_tokens, duration_limit, plan_data, score_plan, validate
 from .progress import NodeProgress, announce
 
@@ -39,6 +39,8 @@ class Session:
     def __init__(self, options, unique_id, pinned=None):
         self.progress = NodeProgress(unique_id, title="ACE Flash")
         self.opts = opts = {**DEFAULTS, **(options or {})}
+        if opts["sampler"] not in SAMPLERS or opts["scheduler"] not in SCHEDULERS:
+            raise ValueError(f"Unsupported Flash sampling settings: {opts['sampler']} / {opts['scheduler']}")
         self.backend = resolve(opts["backend"])
         stage(self.progress, "Loading ACE Music Flash")
         choice = opts["checkpoint"]
@@ -137,8 +139,10 @@ class Session:
             raise RuntimeError("ACE Flash latent length differs from the music tokens")
         neg = ConditioningZeroOut().zero_out(cond)[0]
         sampler_seed = opts["sampler_seed"] if opts["sampler_seed"] >= 0 else seed
-        stage(self.progress, "Sampling AB3")
-        samples = self.backend.runtime.sample(self.model, cond, neg, latent, sampler_seed, opts["steps"], opts["cfg"])
+        sampler, scheduler = opts["sampler"], opts["scheduler"]
+        stage(self.progress, f"Sampling {sampler.upper()} / {scheduler}")
+        samples = self.backend.runtime.sample(self.model, cond, neg, latent, sampler_seed, opts["steps"], opts["cfg"],
+                                              sampler, scheduler)
         info = dict(plan, format="ace-flash-info/1", score_abc=abc, plan_yaml=yaml or None,
                     model_name=self.name, sampler_seed=sampler_seed, music_seed=(seed + 1) % (2 ** 64),
                     score_source="edited" if score_abc.strip() else plan["score_source"],
@@ -146,7 +150,7 @@ class Session:
                     applied_loras=self.adapters, backend_requested=opts["backend"], backend_used=self.backend.name,
                     backend_revision=self.backend.revision, backend_reason=self.backend.reason,
                     comfyui_version=__version__, steps=opts["steps"], cfg=opts["cfg"],
-                    sampler="ab3", scheduler="simple", denoise=1.0, render_options=opts,
+                    sampler=sampler, scheduler=scheduler, denoise=1.0, render_options=opts,
                     code_count=count, code_seconds=seconds, latent_shape=list(samples["samples"].shape),
                     render_seconds=round(time.perf_counter() - start, 3))
         data = dict(format="ace-flash-latents/1", samples=samples, info=info, decoder="flash-48k-v1")

@@ -10,7 +10,7 @@ from .load_midi import LoadMidi
 from .transcribe import Transcribe
 from .vocals_only import VocalsOnly
 from .write_song import WriteSong
-from .constants import ADVANCED_CATEGORY, CATEGORY, DEFAULTS, FIELDS, MAX_SEED, STAGES
+from .constants import ADVANCED_CATEGORY, CATEGORY, DEFAULTS, FIELDS, MAX_SEED, SAMPLERS, SCHEDULERS, STAGES
 from .progress import announce
 
 OPTIONS = "ACE_FLASH_OPTIONS"
@@ -50,7 +50,10 @@ class Options:
     @classmethod
     def INPUT_TYPES(cls):
         fields = {
-            "checkpoint": (["auto", *checkpoints.choices()],),
+            "checkpoint": (["auto", checkpoints.INT8, checkpoints.BF16, *checkpoints.choices()], {"default": "auto", "tooltip":
+                "Auto prefers local INT8 ConvRot, then another local Flash model. Choose INT8 or BF16 to use a "
+                "matching local checkpoint or download it on first run. Set download to off for local files only. "
+                "Select a filename to pin that exact file."}),
             "backend": (["auto", "native", "bundled"],),
             "score_mode": (["auto", "provided", "none"],),
             "steps": ("INT", {"default": 15, "min": 1, "max": 200}),
@@ -59,8 +62,10 @@ class Options:
             "download": (["auto", "off"],),
             "loop_depth": ("INT", {"default": 2, "min": 1, "max": 3}),
             "max_abc_tokens": ("INT", {"default": 8192, "min": 1, "max": 8192}),
-            "sampler": (["ab3"],),
-            "scheduler": (["simple"],),
+            "sampler": (list(SAMPLERS), {"default": "ab3", "tooltip":
+                "DiT sampler. AB3 is the Flash default. Heun uses more model evaluations per step."}),
+            "scheduler": (list(SCHEDULERS), {"default": "simple", "tooltip":
+                "Noise schedule for the DiT sampler. Use simple to reproduce the original Flash settings."}),
         }
         for stage in STAGES:
             for field, (kind, low, high, step) in FIELDS.items():

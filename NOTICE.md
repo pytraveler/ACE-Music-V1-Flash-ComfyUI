@@ -2,6 +2,8 @@
 
 [ACE Music](https://acemusic.ai) provides the music model. The checkpoint is a
 separate download subject to the [ACE Music Community License](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE).
+Checkpoint presets use [Comfy-Org INT8](https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints)
+and the [supermind BF16 conversion](https://huggingface.co/supermind/ACE-Music-V1-Flash-BF16-comfyui/tree/bac6d539d2adf88d6659a4649b078525dc561bb6).
 The helper GGUFs, llama.cpp binaries and music weights are not included.
 
 This distribution uses the GNU General Public License v3 (LICENSE).
@@ -15,6 +17,8 @@ supports reusing saved music codes, fixed-length token edits and plan capture.
 On 2026-12-13 we also applied the
 [ComfyUI low-VRAM fix](https://github.com/Comfy-Org/ComfyUI/commit/874504880f534992fd16400b208dd191b7711b37)
 to the bundled Flash language model.
+On 2026-12-16 the bundled loader gained support for selecting ComfyUI samplers
+and noise schedules alongside the existing AB3 implementation.
 Local edit tools reuse the YuE2 score and timeline components. Experimental
 LoRA support uses ComfyUI patchers. Check each adapter's license separately.
 Automatic phrase timing for New words can download Qwen3-ForcedAligner.

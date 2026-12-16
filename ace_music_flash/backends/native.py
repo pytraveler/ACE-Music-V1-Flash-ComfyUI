@@ -44,7 +44,7 @@ def load(path, name):
     return nodes.CheckpointLoaderSimple().load_checkpoint(name)
 
 
-def sample(model, cond, negative, latent, seed, steps, cfg):
+def sample(model, cond, negative, latent, seed, steps, cfg, sampler="ab3", scheduler="simple"):
     import nodes
 
-    return nodes.KSampler().sample(model, seed, steps, cfg, "ab3", "simple", cond, negative, latent)[0]
+    return nodes.KSampler().sample(model, seed, steps, cfg, sampler, scheduler, cond, negative, latent)[0]

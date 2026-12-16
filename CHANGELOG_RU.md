@@ -1,5 +1,13 @@
 # Изменения
 
+## 0.4.0 - 2026-12-16
+
+- **Transcribe и Load MIDI** теперь запоминают пустой текст для текущей записи. После первого запуска выберите **Edit lyrics > Clear lyrics > Apply**, чтобы оставить только теги секций. Для полностью пустого выхода удалите и теги. **Reset lyrics** вернёт исходные слова при следующем запуске. [#3](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/3)
+- В **ACE Flash Options > checkpoint** можно выбрать INT8 (Comfy-Org, 6,92 ГБ) или [BF16](https://huggingface.co/supermind/ACE-Music-V1-Flash-BF16-comfyui) (конвертация от supermind, 10,65 ГБ). Пак сначала ищет подходящие локальные файлы. Если модели нет, при первом запуске пак скачает её и проверит SHA-256. Для работы без скачивания задайте `download=off`. По-прежнему можно выбрать конкретный файл. [#4](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/4)
+- В **Options** на обоих движках доступны сэмплеры `ab3`, `euler`, `heun` и `dpmpp_2m` с расписаниями `simple`, `normal` и `beta`. По умолчанию сохранены `auto` для чекпойнта и `ab3` с `simple` для сэмплирования.
+
+После обновления перезапустите ComfyUI и обновите страницу в браузере.
+
 ## 0.3.1 - 2026-12-13
 
 - Исправлено падение встроенного движка Flash при нехватке свободной видеопамяти. Даже после успешной генерации первой песни ComfyUI мог завершиться с ошибкой `Fatal Python error: Aborted` на этапе **Planning the cover**. В пак перенесено [исправление обработки слоёв отдельными группами из ComfyUI](https://github.com/Comfy-Org/ComfyUI/pull/18385).

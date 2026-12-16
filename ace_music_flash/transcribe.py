@@ -428,13 +428,7 @@ class Transcribe:
             recognised, heard_in, taken = self._recognised(track, recording, heard, settings, model, seed, progress,
                                                            unique_id, findings, named, bool(second_hearing))
             own = recognised or own
-        kept_lyrics = edits.read(lyrics)
-        if kept_lyrics.score and kept_lyrics.words in (None, recording):
-            words_out = kept_lyrics.score
-        else:
-            if kept_lyrics.score:
-                findings.append(("warn", OTHER_TRACK_LYRICS))
-            words_out = own
+        words_out = edits.source_lyrics(lyrics, recording, own, findings, OTHER_TRACK_LYRICS)
         lines = lyric_lines(words_out)
         timings = []
         if not lines:

@@ -242,6 +242,20 @@ def test_recording_without_words_gives_the_tags_and_says_so(heard, monkeypatch):
     assert heard["said"] == [[("notice", transcribe.NO_WORDS)]]
 
 
+def test_empty_edit_is_scoped_and_reset_restores_recognition(heard):
+    recording = edits.audio_mark(b"recording", 44100)
+    blank = edits.attach("", recording, keep=True)
+    out = run(recognition=True, lyrics=blank)
+    assert out["result"][1] == ""
+    original = out["ui"][edits.LYRICS_UI][0]
+    assert "Words of the" in original
+    assert run(recognition=True, lyrics="")["result"][1] == original
+    assert run(recognition=True, lyrics=edits.attach("", recording))["result"][1] == original
+    assert run(recognition=True, lyrics=edits.attach("[Verse]", recording))["result"][1] == "[Verse]"
+    assert run(data=b"another", lyrics=blank)["result"][1].startswith("[")
+    assert run(recognition=True, lyrics=blank)["result"][1] == ""
+
+
 def test_kept_lyrics_still_win_and_the_editor_gets_the_recognised_words(heard):
     recording = edits.audio_mark(b"recording", 44100)
     out = run(recognition=True, lyrics=edits.attach("[Verse]\nmy words", recording))

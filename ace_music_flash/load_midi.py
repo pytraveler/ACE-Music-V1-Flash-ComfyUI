@@ -253,13 +253,7 @@ class LoadMidi:
             findings.extend(("notice", text) for text in out["notices"])
             score_out = out["abc"]
         score_out = phrasing.bare(score_out) if without_sections else phrasing.labelled(score_out)
-        kept_lyrics = edits.read(lyrics)
-        if kept_lyrics.score and kept_lyrics.words in (None, file_mark):
-            words_out = kept_lyrics.score
-        else:
-            if kept_lyrics.score:
-                findings.append(("warn", OTHER_FILE_LYRICS))
-            words_out = out["lyrics"]
+        words_out = edits.source_lyrics(lyrics, file_mark, out["lyrics"], findings, OTHER_FILE_LYRICS)
         announce(unique_id, findings)
         facts = out["facts"]
         ui = {edits.SCORE_UI: [out["abc"]], edits.WORDS_UI: [marks[mode]], edits.TRACK_UI: [file_mark],

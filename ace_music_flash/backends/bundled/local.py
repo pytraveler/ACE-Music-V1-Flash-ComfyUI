@@ -178,12 +178,12 @@ def load(path):
     return patcher, clip, vae
 
 
-def sample(model, cond, neg, latent, seed, steps, cfg):
+def sample(model, cond, neg, latent, seed, steps, cfg, sampler="ab3", scheduler="simple"):
     x = latent["samples"]
     noise = comfy.sample.prepare_noise(x, seed)
-    sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), "simple", steps)
-    sampler = comfy.samplers.KSAMPLER(sample_ab3)
-    bar = comfy.utils.ProgressBar(steps)
+    sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), scheduler, steps)
+    sampler = comfy.samplers.KSAMPLER(sample_ab3) if sampler == "ab3" else comfy.samplers.sampler_object(sampler)
+    bar = comfy.utils.ProgressBar(len(sigmas) - 1)
     def progress(step, denoised, current, total):
         model_management.throw_exception_if_processing_interrupted()
         bar.update_absolute(step + 1, total)

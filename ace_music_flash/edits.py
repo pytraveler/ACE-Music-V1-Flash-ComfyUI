@@ -102,6 +102,17 @@ def read(text) -> Edit:
     return Edit("\n".join(kept).strip(), words, keep, plan)
 
 
+def source_lyrics(text, track, original, findings, warning):
+    """A bare empty widget inherits. A mark with keep and no words is an explicit blank."""
+    edit = read(text)
+    if not edit.score and not (edit.words and edit.keep):
+        return original
+    if edit.words and edit.words != track:
+        findings.append(("warn", warning))
+        return original
+    return edit.score
+
+
 def attach(score, words, keep=False) -> str:
     """The score with the mark as its last line, or the bare score when there is no mark."""
     clean = str(score or "").rstrip()

@@ -1,5 +1,13 @@
 # Changes
 
+## 0.4.0 - 2026-12-16
+
+- **Transcribe and Load MIDI** now remember an empty lyrics edit for the current recording. After the first run, choose **Edit lyrics > Clear lyrics > Apply** to keep section tags only. Delete the tags too for a blank output. **Reset lyrics** restores the original words on the next run. [#3](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/3)
+- **ACE Flash Options > checkpoint** offers INT8 (Comfy-Org, 6.92 GB) and [BF16](https://huggingface.co/supermind/ACE-Music-V1-Flash-BF16-comfyui) (supermind community conversion, 10.65 GB). Both presets look for matching local files first. Missing weights download on first use with SHA-256 verification unless you set `download=off`. You can still select a specific local file. [#4](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/4)
+- **Sampler and scheduler** now support `euler`, `heun` and `dpmpp_2m` alongside `ab3`, with `simple`, `normal` or `beta` schedules on both backends. The defaults remain `auto` for the checkpoint and `ab3` with `simple` for sampling.
+
+Restart ComfyUI and refresh the browser after updating.
+
 ## 0.3.1 - 2026-12-13
 
 - Fixed a crash in the bundled Flash engine when free VRAM is low. ComfyUI could exit with `Fatal Python error: Aborted` at **Planning the cover**, even after the first song finished successfully. This includes [ComfyUI's fix for processing layers in separate groups](https://github.com/Comfy-Org/ComfyUI/pull/18385).

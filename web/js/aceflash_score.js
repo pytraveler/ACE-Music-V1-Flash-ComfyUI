@@ -681,9 +681,8 @@ function lyricsOf(node, track) {
             ? { text: track.lyrics } : { text: null, why: WORDS_NO_SONG };
     }
     if (sourceWords(node)) {
-        const kept = roll.splitMark(widgetNamed(node, LYRICS)?.value ?? "").score;
-        const made = typeof node.__aceflashLyrics === "string" ? node.__aceflashLyrics : null;
-        return kept || made !== null ? { text: kept || made } : { text: null, why: WORDS_NOT_RUN };
+        const { shown } = roll.sourceLyrics(node, widgetNamed(node, LYRICS)?.value);
+        return typeof shown === "string" ? { text: shown } : { text: null, why: WORDS_NOT_RUN };
     }
     const source = isGenerate(node) ? node : planSource(node);
     if (!source) return { text: null, why: WORDS_NO_PLAN };

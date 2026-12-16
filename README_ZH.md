@@ -198,6 +198,7 @@ Transcribe 的 `score_model` 默认使用合并的 BF16 权重。选择 **SheetS
 
 - **full** 保留旋律与和弦，**melody** 省略和弦。变速歌曲可选每分钟分析，窗口交界处可能出现不完整小节。缓存最近八次转录。
 - **Edit lyrics** 和 **Edit score** 的修改与录音绑定，可分别重置。乐谱还与 mode 和 listen 绑定。已有歌词时可关闭 lyrics_auto_recognition，直接填入各段。仅有段落标签会生成纯音乐。
+- 首次运行 Transcribe 或 Load MIDI 后，选择 **Edit lyrics → Clear lyrics → Apply** 可仅保留段落标签。若要让 lyrics 输出为空，请连同标签一起删除并点击 **Apply**。点击节点上的 **Reset lyrics**，下次运行时将恢复原始歌词。
 - 示例默认使用 Qwen3-ASR。language 可填 **en**、**ru** 或 **ru,en**。请检查近音词。与 Write Song 共用的 GGUF 模型负责分行，开启 **second_hearing** 后还会比较 Whisper 的结果。修改 seed 会复用识别缓存。独立选项 **align_lyrics** 使用 ForcedAligner 对齐最终歌词，包括手动输入的歌词。line_timings 输出以秒为单位的 JSON，标记 uncertain 的行需核对。
 
 ### ACE Flash Load MIDI
@@ -268,7 +269,7 @@ Generate Song、Render Plan 和 Decode Latents 默认在 `ComfyUI/user/ace_music
 
 ### ACE Flash Service
 
-只有 **ACE Flash Service** 会连接 [acemusic](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/INSTALL.md)。请在运行 ComfyUI 的电脑上单独安装。测试所用的 BF16 语言模型、DiT 和解码器共占 10.55 GB，不含草稿模型。普通的 **Generate Song** 继续使用 ComfyUI 的 INT8 权重，无需服务。
+只有 **ACE Flash Service** 会连接 [acemusic](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/INSTALL.md)。请在运行 ComfyUI 的电脑上单独安装。测试所用的 BF16 语言模型、DiT 和解码器共占 10.55 GB，不含草稿模型。普通的 **Generate Song** 继续使用 ComfyUI 的 Flash 单文件权重，无需服务。
 
 ```bash
 acemusic service start
@@ -298,14 +299,15 @@ acemusic ps
 
 请把 `options` 接到每个需要这些设置的节点。仅连接 Generate Song 时，Transcribe 和 Write Song 仍可下载模型。
 
-![ACE Flash Options 的默认采样和保存设置](docs/options.jpg)
+![ACE Flash Options 示例，使用 BF16、heun 和 beta](docs/options.jpg)
 
 | 参数 | 默认值 | 作用 |
 | --- | --- | --- |
 | `checkpoint`, `download` | `auto` | 查找兼容检查点。`download=off` 时只使用本地文件。 |
 | `backend` | `auto` | 优先使用兼容的 `native` 实现，否则使用 `bundled`。 |
 | `score_mode` | `auto` | 使用传入的 ABC 或生成乐谱。`provided` 要求提供 ABC，`none` 忽略 ABC。 |
-| `steps`, `cfg` | `15`, `1.0` | `ab3` 采样和 `simple` 调度下的步数与引导强度。 |
+| `steps`, `cfg` | `15`, `1.0` | DiT 采样步数与引导强度。 |
+| `sampler`, `scheduler` | `ab3`, `simple` | 还可选择 `euler`、`heun` 或 `dpmpp_2m`，搭配 `simple`、`normal` 或 `beta` 调度。Heun 会增加模型调用次数。比较时请保持计划和采样种子不变。 |
 | `sampler_seed` | `-1` | 跟随 `seed` 或指定独立的采样种子。 |
 | `loop_depth`, `max_abc_tokens` | `2`, `8192` | 模型循环深度和 ABC 令牌上限。 |
 | `transpose` | `0` | 两个声部、和弦和调性一起移调，范围为 −12 至 +12 个半音。 |
@@ -385,7 +387,9 @@ YAML 中非空的 `caption` 决定最终音色。要为已有旋律重新编曲�
 
 ### INT8 构建
 
-普通生成只需 [Comfy-Org INT8](https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints)（6.92 GB）。缺少时，`auto` 会自动下载并校验 SHA-256，然后继续生成。
+普通生成只需 [Comfy-Org INT8](https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints)（6.92 GB）。`auto` 优先选择标准 INT8 文件，其次选择其他兼容的本地文件。仅在未找到时下载 INT8。
+
+将 **ACE Flash Options** 连接到 **Generate Song** 或 **Plan**，在 **checkpoint** 中选择 **INT8** 或 [supermind 转换的 **BF16**](https://huggingface.co/supermind/ACE-Music-V1-Flash-BF16-comfyui/tree/bac6d539d2adf88d6659a4649b078525dc561bb6)（10.65 GB）。优先使用本地文件，包括重命名的文件。如果有多个匹配文件且没有标准文件名，请指定文件名。`download=auto` 会在首次运行时下载缺少的权重并校验 SHA-256。`download=off` 或指定文件名时只使用本地文件。
 
 ```text
 ComfyUI/

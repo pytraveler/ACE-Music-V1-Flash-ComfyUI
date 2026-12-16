@@ -976,6 +976,19 @@ export function editValue(text, base, words, keep = false) {
     return keep && words ? attachMark(clean, words, keep) : "";
 }
 
+export function lyricsValue(text, base, words) {
+    if (!String(text ?? "").trim() && words) return attachMark("", words, true);
+    return editValue(text, base, words);
+}
+
+export function sourceLyrics(node, value) {
+    const box = splitMark(value);
+    const edited = Boolean(box.score || (box.words && box.keep));
+    const other = Boolean(edited && box.words && node.__aceflashTrack && box.words !== node.__aceflashTrack);
+    const shown = edited && !other ? box.score : node.__aceflashLyrics;
+    return { ...box, edited, other, shown };
+}
+
 export class History {
     constructor(limit = 200) {
         this.limit = limit;

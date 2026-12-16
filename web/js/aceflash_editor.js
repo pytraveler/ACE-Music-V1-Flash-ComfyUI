@@ -3,7 +3,7 @@ import {
     ask, buttonRow, confirmed, element, frame, graphChanged, installStyle, panelWidget,
     setWidgetValue, showWidget, sourceOf, textMenu, warned, widgetNamed,
 } from "./aceflash_controls.js";
-import { History, editValue, splitMark } from "./aceflash_roll.js";
+import { History, lyricsValue, sourceLyrics, splitMark } from "./aceflash_roll.js";
 import { EXAMPLES, GENRES } from "./aceflash_styles.js";
 import * as sheet from "./aceflash_sheet.js";
 
@@ -58,8 +58,7 @@ const RECOGNISED_NOTE =
     "mishears some words, and a line can land in the section next door: read them through and fix " +
     "what is wrong. The edit is kept for this recording.";
 const OTHER_RECORDING_NOTE =
-    "These lyrics were written for another recording, so the node outputs its own lyrics for this " +
-    "recording instead. Apply keeps them for this recording.";
+    "The saved edit belongs to another recording. Editing these lyrics will replace that edit.";
 
 const SOURCE_TEXTS = {
     [TRANSCRIBE]: {
@@ -88,8 +87,7 @@ const SOURCE_TEXTS = {
             + "words under each tag, and add sections where the song has them. The edit is kept for this file.",
         wordsNote: "These are the file's own karaoke words, in its lines and sections; a section sung twice is taken "
             + "for the chorus. Check the tags and fix what the file got wrong. The edit is kept for this file.",
-        otherNote: "These lyrics were written for another file, so the node outputs its own lyrics for this file "
-            + "instead. Apply keeps them for this file.",
+        otherNote: "The saved edit belongs to another file. Editing these lyrics will replace that edit.",
         back: "Back to the file's lyrics",
         backTitle: "Throw away these lyrics and load what the last run gave: the file's karaoke words, "
             + "or the section tags.",
@@ -389,12 +387,11 @@ class SongEditor {
         this.styleFree = !this.lyricsOnly && !sourceOf(node, STYLE);
         this.lyricsFree = !sourceOf(node, LYRICS);
 
-        const kept = splitMark(widgetNamed(node, LYRICS)?.value ?? "");
+        const kept = sourceLyrics(node, widgetNamed(node, LYRICS)?.value);
         this.keptWords = kept.words;
-        this.otherRecording = Boolean(this.lyricsOnly && kept.score && kept.words && node.__aceflashTrack
-            && kept.words !== node.__aceflashTrack);
+        this.otherRecording = this.lyricsOnly && kept.other;
         this.styleStart = this.lyricsOnly ? "" : String(widgetNamed(node, STYLE)?.value ?? "");
-        this.lyricsStart = this.lyricsOnly ? kept.score || String(node.__aceflashLyrics ?? "")
+        this.lyricsStart = this.lyricsOnly ? String(kept.shown ?? "")
             : String(widgetNamed(node, LYRICS)?.value ?? "");
         this.styleRaw = this.styleStart;
         this.parts = sheet.parseStyle(this.styleRaw);
@@ -546,7 +543,7 @@ class SongEditor {
         if (this.editing) this.finishEdit(true);
         if (this.lyricsOnly) {
             if (this.lyricsFree && this.lyricsText() !== this.lyricsStart) {
-                setWidgetValue(this.node, LYRICS, editValue(this.lyricsText(), this.node.__aceflashLyrics,
+                setWidgetValue(this.node, LYRICS, lyricsValue(this.lyricsText(), this.node.__aceflashLyrics,
                     this.node.__aceflashTrack || this.keptWords));
             }
             paintSummary(this.node);
@@ -927,7 +924,13 @@ class SongEditor {
             back.title = this.source.backTitle;
             back.disabled = !this.node.__aceflashLyrics;
             back.addEventListener("click", () => this.backToTags());
-            title.append(back);
+            const clear = element("button", "", "Clear lyrics");
+            clear.title = "Remove sung words and keep section tags. Apply saves the change.";
+            clear.onclick = () => {
+                if (this.editing) this.finishEdit(true);
+                this.replaceLyrics(sheet.sectionTags(this.lyricsText()));
+            };
+            title.append(clear, back);
         }
 
         if (this.asText) {
@@ -952,15 +955,15 @@ class SongEditor {
         }
 
         if (this.otherRecording) card.appendChild(element("div", "aceflash-hint aceflash-warn-hint", this.source.otherNote));
-        if (this.lyricsOnly) {
-            card.appendChild(element("div", "aceflash-hint", hasSungLines(this.node.__aceflashLyrics)
+        if (this.lyricsOnly && this.blocks.length) {
+            card.appendChild(element("div", "aceflash-hint", hasSungLines(this.lyricsText())
                 ? this.source.wordsNote : this.source.tagsNote));
         }
         card.appendChild(element("div", "aceflash-hint", CASE_NOTE));
         this.paintStatus(status);
 
         if (!this.blocks.length) {
-            card.appendChild(element("div", "aceflash-empty", this.lyricsOnly
+            card.appendChild(element("div", "aceflash-empty", this.lyricsOnly && !this.node.__aceflashTrack
                 ? this.source.empty
                 : "No lyrics: the song will be instrumental. Add a section to write some."));
         }
@@ -1195,6 +1198,10 @@ class SongEditor {
             && !(await confirmed("The words in this window have been changed since the last run.",
                 { title: "Load the last run's words?", ok: "Load them", cancel: "Keep these",
                   danger: true }))) return;
+        this.replaceLyrics(tags);
+    }
+
+    replaceLyrics(tags) {
         this.remember();
         this.lyricsRaw = tags;
         this.blocks = sheet.parseLyrics(tags);
@@ -1374,7 +1381,7 @@ function flipText(node) {
 function fillField(node, box) {
     const area = node.__aceflashField?.area;
     if (!area || document.activeElement === area) return;
-    const shown = box.score || String(node.__aceflashLyrics || "");
+    const shown = String(box.shown ?? "");
     if (area.value !== shown) area.value = shown;
 }
 
@@ -1394,7 +1401,7 @@ function lyricsField(node) {
     area.addEventListener("input", () => {
         const widget = widgetNamed(node, LYRICS);
         if (!widget) return;
-        widget.value = editValue(area.value, node.__aceflashLyrics,
+        widget.value = lyricsValue(area.value, node.__aceflashLyrics,
             node.__aceflashTrack || splitMark(widget.value ?? "").words);
         node.setDirtyCanvas?.(true, true);
         paintSummary(node);
@@ -1502,8 +1509,8 @@ function paintLyricsSummary(node) {
     const strong = (text) => element("span", "aceflash-sum-key", text);
     const faint = (text) => element("span", "aceflash-sum-dim", text);
     const wired = sourceOf(node, LYRICS);
-    const box = splitMark(widgetNamed(node, LYRICS)?.value ?? "");
-    if (node.__aceflashResetLyrics) node.__aceflashResetLyrics.hidden = Boolean(wired) || !box.score;
+    const box = sourceLyrics(node, widgetNamed(node, LYRICS)?.value);
+    if (node.__aceflashResetLyrics) node.__aceflashResetLyrics.hidden = Boolean(wired) || !box.edited;
     if (node.__aceflashButton) node.__aceflashButton.disabled = Boolean(wired);
     if (wired) {
         row(faint("The lyrics come in through a wire from "), strong(wired.title || "another node"));
@@ -1511,15 +1518,14 @@ function paintLyricsSummary(node) {
         return;
     }
     if (field) fillField(node, box);
-    const track = node.__aceflashTrack || null;
-    const shown = box.score || String(node.__aceflashLyrics || "");
+    if (box.other) row(element("span", "aceflash-sum-warn", texts.otherRow));
+    const shown = String(box.shown ?? "");
     const facts = sheet.summarize("", shown);
     const named = facts.sections.length + (facts.sections.length === 1 ? " section" : " sections");
     const count = named + ", " + facts.sung + (facts.sung === 1 ? " line" : " lines");
-    if (box.score) {
+    if (box.edited && !box.other) {
         row(strong("Edited lyrics"), faint(" \u00B7 " + count));
-        if (box.words && track && box.words !== track) row(element("span", "aceflash-sum-warn", texts.otherRow));
-        else if (!field) row(faint("Sent on instead of the node's own lyrics."));
+        if (!field) row(faint("Sent on instead of the node's own lyrics."));
     } else if (facts.sung > 0) {
         row(strong(texts.wordsHeading), faint(" \u00b7 " + count));
         if (!field) row(faint(texts.wordsRow));
@@ -1535,8 +1541,8 @@ function paintLyricsSummary(node) {
 }
 
 async function resetLyrics(node) {
-    const box = splitMark(widgetNamed(node, LYRICS)?.value ?? "");
-    if (!box.score) return;
+    const box = sourceLyrics(node, widgetNamed(node, LYRICS)?.value);
+    if (!box.edited) return;
     if (!(await confirmed("The next run outputs the node's own lyrics again.",
         { title: "Throw away the lyrics kept on this node?", ok: "Throw them away",
           danger: true }))) return;

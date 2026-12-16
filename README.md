@@ -262,6 +262,9 @@ score.
   edit also belongs to the mode and listen setting. Reset either edit separately. If you
   already know the words, disable lyrics_auto_recognition and enter them under the section
   tags. Tags alone produce an instrumental.
+- In Transcribe and Load MIDI, run the node once, then choose **Edit lyrics > Clear lyrics > Apply**
+  to keep only section tags. Delete the tags too and press **Apply** for a blank lyrics output.
+  **Reset lyrics** on the node restores the source lyrics on the next run.
 - Example 5 enables Qwen3-ASR. Try language **en** or **ru**, or **ru,en** for a bilingual
   song. Check names and similar-sounding words. The GGUF from the shared Write Song catalog
   splits lines. With **second_hearing**, it also compares Whisper's version. Changing seed
@@ -394,7 +397,7 @@ section, pending audio edits follow the new timeline.*
 Only **ACE Flash Service** connects to
 [acemusic](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/INSTALL.md). Install
 it separately on the ComfyUI computer. It needs its own models (10.55 GB for the tested BF16
-LM, DiT and decoder without a drafter). The single ComfyUI INT8 checkpoint works with
+LM, DiT and decoder without a drafter). A single ComfyUI Flash checkpoint works with
 **Generate Song**. Leave the service off for ordinary workflows.
 
 ```bash
@@ -448,14 +451,15 @@ Flash 48 kHz.
 Connect `options` to each node that needs the settings. In particular, connecting it to
 Generate Song alone leaves downloads enabled on Transcribe or Write Song.
 
-![ACE Flash Options with the default sampling and library settings](docs/options.jpg)
+![ACE Flash Options example with BF16, heun and beta](docs/options.jpg)
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `checkpoint`, `download` | `auto` | Find a compatible Flash checkpoint. `download=off` requires local files. |
 | `backend` | `auto` | Prefer compatible `native` support, fall back to `bundled`. |
 | `score_mode` | `auto` | Use supplied ABC or write a score. `provided` requires ABC. `none` ignores it. |
-| `steps`, `cfg` | `15`, `1.0` | Sampling steps and guidance for `ab3` with `simple` scheduling. |
+| `steps`, `cfg` | `15`, `1.0` | DiT sampling steps and guidance. |
+| `sampler`, `scheduler` | `ab3`, `simple` | Try `euler`, `heun` or `dpmpp_2m` with `simple`, `normal` or `beta`. Heun uses more model evaluations. Keep the plan and sampler seed fixed to compare renders. |
 | `sampler_seed` | `-1` | Follow `seed` or set a separate sampler seed. |
 | `loop_depth`, `max_abc_tokens` | `2`, `8192` | Model loop depth and ABC token budget. |
 | `transpose` | `0` | Shift both parts, chords and key by -12 to +12 semitones. |
@@ -559,7 +563,15 @@ the pack matches the tempo, key and quarter-note meter to the score.
 
 Ordinary generation needs only
 [Comfy-Org INT8](https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/tree/main/checkpoints)
-(6.92 GB). If the checkpoint is missing, `auto` downloads it, verifies SHA-256 and continues.
+(6.92 GB). `auto` prefers the standard INT8 file, then another compatible local file.
+It downloads INT8 only if none is available.
+
+To switch builds, connect **ACE Flash Options** to **Generate Song** or **Plan** and set
+**checkpoint** to **INT8** or [**BF16** from supermind](https://huggingface.co/supermind/ACE-Music-V1-Flash-BF16-comfyui/tree/bac6d539d2adf88d6659a4649b078525dc561bb6)
+(10.65 GB, community conversion). Each preset checks local files first, including renamed
+files. If several match without the standard filename, select the exact filename.
+With `download=auto`, missing weights download on first run with SHA-256 verification.
+Use `download=off` for local files only. A specific filename never triggers a download.
 
 ```text
 ComfyUI/

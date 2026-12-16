@@ -31,9 +31,12 @@ def test_split_groups_pause_the_allocation_graph_only_between_groups():
     }
 
 
-def header():
+def header(dtype=None):
     data = {k: {"data_offsets": [0, 1]} for k in ck.KEYS}
     data.update({"text_encoders.ace_" + k + "_tokenizer_json": {"data_offsets": [0, 1]} for k in ("lm", "dit")})
+    if dtype:
+        for prefix in ("model.diffusion_model", "text_encoders.lm"):
+            data[prefix + ".layers.0.mlp.down_proj.weight"] = {"dtype": dtype, "data_offsets": [0, 1]}
     raw = json.dumps(data).encode()
     return len(raw).to_bytes(8, "little") + raw + b"x"
 
@@ -46,6 +49,41 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(download, "access_token", lambda: None)
     monkeypatch.setattr(download, "_get", lambda *a, **k: pytest.fail("unexpected network"))
     return tmp_path
+
+
+def test_checkpoint_presets_preserve_auto_and_manual_selection(folder):
+    choices = nodes.Options.INPUT_TYPES()["required"]["checkpoint"][0]
+    assert choices == ["auto", ck.INT8, ck.BF16]
+    int8 = folder / ck.NAME
+    int8.write_bytes(header("I8"))
+    with pytest.raises(FileNotFoundError, match=ck.BF16_NAME):
+        ck.resolve(ck.BF16, "off")
+    bf16 = folder / "renamed.safetensors"
+    bf16.write_bytes(header("BF16"))
+    assert ck.resolve() == ck.resolve(ck.INT8) == (int8.name, int8)
+    assert ck.resolve(ck.BF16, "off") == (bf16.name, bf16)
+    (folder / "other.safetensors").write_bytes(header("BF16"))
+    with pytest.raises(ValueError, match="Multiple"):
+        ck.resolve(ck.BF16)
+    assert ck.resolve(bf16.name) == (bf16.name, bf16)
+    (folder / ck.BF16_NAME).write_bytes(header("I8"))
+    with pytest.raises(ValueError, match="does not match"):
+        ck.resolve(ck.BF16)
+
+
+def test_select_bf16_downloads_only_the_pinned_checkpoint(folder, monkeypatch):
+    calls = []
+
+    def fetch(repo, item, revision, token, base, report):
+        calls.append((repo, item.repo_path, revision, item.size, item.sha256))
+        Path(item.dest).write_bytes(header("BF16"))
+
+    monkeypatch.setattr(download, "fetch_item", fetch)
+    monkeypatch.setattr(download, "check_space", lambda *args: None)
+    (folder / ck.NAME).write_bytes(header("I8"))
+    assert ck.resolve(ck.BF16) == ck.resolve(ck.BF16, "off") == (ck.BF16_NAME, folder / ck.BF16_NAME)
+    assert calls == [(ck.BF16_REPO, ck.BF16_NAME, ck.BF16_REVISION, ck.BF16_SIZE, ck.BF16_SHA)]
+    assert ck.resolve()[0] == ck.NAME
 
 
 def test_local_renamed_and_replaced(folder):
@@ -195,6 +233,48 @@ def test_backend_resolution(monkeypatch):
     monkeypatch.setattr(resolve, "bundled", absent)
     with pytest.raises(RuntimeError, match="Bundled"):
         resolve.resolve("auto")
+
+
+def test_sampling_choices_reach_the_renderer_and_metadata(monkeypatch):
+    from ace_music_flash import generation
+
+    fields = nodes.Options.INPUT_TYPES()["required"]
+    assert fields["sampler"][0] == ["ab3", "euler", "heun", "dpmpp_2m"]
+    assert fields["scheduler"][0] == ["simple", "normal", "beta"]
+    monkeypatch.setitem(sys.modules, "comfyui_version", SimpleNamespace(__version__="test"))
+    zero = SimpleNamespace(zero_out=lambda cond: ("negative",))
+    monkeypatch.setitem(sys.modules, "nodes", SimpleNamespace(ConditioningZeroOut=lambda: zero))
+    monkeypatch.setattr(generation, "check_tokens", lambda *args: None)
+    monkeypatch.setattr(generation, "stage", lambda *args: None)
+    session = generation.Session.__new__(generation.Session)
+    session.model = session.clip = session.progress = None
+    session.name, session.adapters = "flash", []
+    calls = []
+    runtime = SimpleNamespace(sample=lambda *args: calls.append(args) or args[3])
+    session.backend = SimpleNamespace(name="bundled", revision="test", reason="", runtime=runtime)
+    codes = SimpleNamespace(shape=(1, 2), reshape=lambda n: SimpleNamespace(tolist=lambda: [1, 2]))
+    latent = {"samples": SimpleNamespace(shape=(1, 128, 2))}
+    session.ops = SimpleNamespace(
+        TextEncodeAceMusicFlash=SimpleNamespace(execute=lambda *a, **k: SimpleNamespace(
+            result=([[None, {"audio_codes": codes}]], 0.08))),
+        EmptyAceMusicFlashLatentAudio=SimpleNamespace(execute=lambda *a: SimpleNamespace(result=(latent,))))
+    session.decode = lambda *args: (None, "")
+    plan = dict(format="ace-flash-plan/1", caption="pop", lyrics="", duration=0.08, lm_seed=7,
+                score_abc="", plan_yaml="", score_source="none")
+    for sampler in fields["sampler"][0]:
+        for scheduler in fields["scheduler"][0]:
+            session.opts = nodes.Options().build(sampler=sampler, scheduler=scheduler)[0]
+            info = session.render(plan)[1]["info"]
+            assert calls[-1][4:] == (7, 15, 1.0, sampler, scheduler)
+            assert (info["sampler"], info["scheduler"]) == (sampler, scheduler)
+
+
+@pytest.mark.parametrize("option", ["sampler", "scheduler"])
+def test_invalid_sampling_setting_fails_before_loading_weights(option):
+    from ace_music_flash import generation
+
+    with pytest.raises(ValueError, match="Unsupported Flash sampling"):
+        generation.Session({option: "unknown"}, None)
 
 
 def test_schemas_and_metadata(folder):

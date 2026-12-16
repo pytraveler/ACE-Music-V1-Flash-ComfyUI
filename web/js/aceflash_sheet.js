@@ -195,6 +195,10 @@ export function movePart(parts, index, step) {
     return next;
 }
 
+export function sectionTags(text) {
+    return String(text ?? "").split(/\r\n?|\n/).filter(line => TAG_RE.test(line)).join("\n");
+}
+
 export function parseLyrics(text) {
     const blocks = [];
     let current = null;

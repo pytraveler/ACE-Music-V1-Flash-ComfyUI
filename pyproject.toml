@@ -1,6 +1,6 @@
 [project]
 name = "ace-music-flash-comfyui"
-version = "0.3.1"
+version = "0.4.0"
 description = "Local ACE Music V1 Flash generation, covers, vocal separation, MIDI and GGUF songwriting for ComfyUI. ACE Music https://acemusic.ai"
 readme = "README.md"
 license = { file = "LICENSE" }

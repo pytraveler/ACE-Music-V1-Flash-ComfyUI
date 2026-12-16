@@ -114,7 +114,13 @@ def test_karaoke_words_are_the_lyrics(folder):
     root, _said = folder
     syllables = [b"\\Sing", b" a", b" song", b" of", b"/six", b"pence", b" a", b" pocket"]
     (root / "words.kar").write_bytes(file_of(("Vocal", 0, 0, TUNE, kar_texts(syllables, step=480))))
-    assert run("words.kar")["result"][1] == "[Verse]\nSing a song of\nsixpence a pocket"
+    original = run("words.kar")
+    assert original["result"][1] == "[Verse]\nSing a song of\nsixpence a pocket"
+    mark = original["ui"][edits.TRACK_UI][0]
+    blank = edits.attach("", mark, keep=True)
+    assert run("words.kar", lyrics=blank)["result"] == (original["result"][0], "")
+    assert run(lyrics=blank)["result"][1] == "[Verse]"
+    assert run("words.kar", lyrics="")["result"] == original["result"]
 
 
 @pytest.mark.parametrize("name, data, vocal, reason", [
