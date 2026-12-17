@@ -1,4 +1,15 @@
-"""Compatibility for ComfyUI writable KV storage when prefetch is disabled."""
+"""Support ComfyUI device-local and managed KV storage."""
+
+
+def cache_state():
+    """ComfyUI before the managed KV API allocates each cache directly on the device."""
+    from comfy.text_encoders import llama
+
+    if not hasattr(llama, "KVCacheModel"):
+        return None
+    from comfy.model_state import ModelState
+
+    return ModelState()
 
 
 def needs_local_cache(device):

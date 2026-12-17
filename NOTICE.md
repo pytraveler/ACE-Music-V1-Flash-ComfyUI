@@ -19,6 +19,8 @@ On 2026-12-13 we also applied the
 to the bundled Flash language model.
 On 2026-12-16 the bundled loader gained support for selecting ComfyUI samplers
 and noise schedules alongside the existing AB3 implementation.
+On 2026-12-18 the bundled Flash and Qwen encoders gained support for
+device-local KV caches on ComfyUI builds without the managed cache API.
 Local edit tools reuse the YuE2 score and timeline components. Experimental
 LoRA support uses ComfyUI patchers. Check each adapter's license separately.
 Automatic phrase timing for New words can download Qwen3-ForcedAligner.

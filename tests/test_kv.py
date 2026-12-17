@@ -1,11 +1,32 @@
-"""ComfyUI writable weights need a prefetch queue under Dynamic VRAM (#2)."""
+"""Coverage for device-local caches (#5) and Dynamic VRAM without prefetch (#2)."""
 
+import ast
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from ace_music_flash.backends import kv, resolve
+
+
+def test_legacy_host_can_import_bundled_encoders_without_managed_kv(monkeypatch):
+    """Prevent unconditional imports from blocking backend resolution before the first song."""
+    for file in ("ace_music_flash.py", "qwen35.py"):
+        source = Path(kv.__file__).parent / "bundled" / file
+        imports = [n for n in ast.parse(source.read_text("utf8")).body if isinstance(n, ast.ImportFrom)]
+        assert not any(n.module == "comfy.model_state" for n in imports)
+        assert not any(alias.name == "KVCacheModel" for n in imports for alias in n.names)
+    monkeypatch.setitem(sys.modules, "comfy.text_encoders", SimpleNamespace(llama=SimpleNamespace()))
+    monkeypatch.setitem(sys.modules, "comfy.model_state", None)
+    assert kv.cache_state() is None
+
+
+def test_managed_host_gets_a_new_state_per_stage(monkeypatch):
+    llama = SimpleNamespace(KVCacheModel=object)
+    monkeypatch.setitem(sys.modules, "comfy.text_encoders", SimpleNamespace(llama=llama))
+    monkeypatch.setitem(sys.modules, "comfy.model_state", SimpleNamespace(ModelState=object))
+    assert kv.cache_state() is not kv.cache_state()
 
 
 def host(monkeypatch, dynamic, streams, nonblocking):

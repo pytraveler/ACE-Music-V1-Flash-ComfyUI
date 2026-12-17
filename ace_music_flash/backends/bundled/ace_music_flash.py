@@ -1,4 +1,4 @@
-"""Adapted from ComfyUI 7ab6aa1, updated 2026-12-13. GPL-3.0. See NOTICE.md."""
+"""Adapted from ComfyUI 7ab6aa1, updated 2026-12-18. GPL-3.0. See NOTICE.md."""
 
 from contextlib import nullcontext
 import math
@@ -17,10 +17,9 @@ import comfy.model_prefetch as prefetch
 import comfy.ops
 import comfy.utils
 from comfy.cli_args import args
-from comfy.model_state import ModelState
 from comfy.ldm.modules.attention import optimized_attention_for_device
 from comfy.text_encoders.llama import rope_matrix
-from ..kv import stage_caches
+from ..kv import cache_state, stage_caches
 from .qwen35 import Qwen35, Qwen35Config, Qwen35Transformer
 
 
@@ -98,6 +97,7 @@ class FlashLM(Qwen35Transformer):
         return hidden, rotation, group, torch.empty_like(hidden)
 
     def step(self, tokens, layers, caches, rotary, buffers):
+        """Only managed storage provides a distinct CUDA graph key for each visit to a repeated layer."""
         start = caches[0].index
         dtype = buffers[0].dtype
         device = tokens.device
@@ -121,7 +121,11 @@ class FlashLM(Qwen35Transformer):
         visits = list(zip(layers, caches))
         groups = [visits[i:i + width] for i in range(0, len(visits), width)]
         whole_loop = width == len(visits)
-        modules = [tuple(module for layer, kv in group for module in (layer, kv.storage)) for group in groups]
+        managed = getattr(caches[0], "storage", None) is not None
+        if managed:
+            modules = [tuple(module for layer, kv in group for module in (layer, kv.storage)) for group in groups]
+        else:
+            modules = [tuple(layer for layer, _ in group) for group in groups]
         if whole_loop:
             modules[0] = tuple(dict.fromkeys((*modules[0], self.projection)))
         queue = prefetch.make_prefetch_queue(modules, device, {"prefetch_dynamic_vbars": True})
@@ -154,11 +158,12 @@ class FlashLM(Qwen35Transformer):
                 for offset, (layer, kv) in enumerate(group):
                     if whole_loop and offset in core_starts:
                         inject(offset)
-                    with kv.cast(device):
+                    with kv.cast(device) if managed else nullcontext():
                         layer(x, mask, freqs, attn, kv)  # Qwen35TransformerBlock writes into x
 
             # The core visits share weights, but capture different state addresses.
-            prefetch.prefetch_queue_pop(queue, device, group[0][1].storage, dtype, core=core, enable_graph=decode, malloc_scope="block")
+            owner = group[0][1].storage if managed else group[0][0]
+            prefetch.prefetch_queue_pop(queue, device, owner, dtype, core=core, enable_graph=decode and managed, malloc_scope="block")
             for _, kv in group:
                 kv.advance(length)
         prefetch.prefetch_queue_pop(queue, device, None, malloc_scope="block")
@@ -173,10 +178,12 @@ class FlashLM(Qwen35Transformer):
         capacity = min(len(prefix) + limit, self.initial_state.num_embeddings)
         if len(prefix) >= capacity:
             raise ValueError("ACE Music Flash prompt exceeds the loop position table")
-        state = ModelState()
+        state = cache_state()
         try:
-            caches = Qwen35.init_layer_caches(self.config, layers, 1, capacity, device, dtype)
-            caches = stage_caches(caches, state, device)
+            caches = Qwen35.init_layer_caches(self.config, layers, 1, capacity, device, dtype,
+                                              storage_device="meta" if state is not None else device)
+            if state is not None:
+                caches = stage_caches(caches, state, device)
             positions = torch.arange(capacity, device=device)[None]
             rotary = rope_matrix(self.compute_freqs_cis(positions, device))
             buffers = self.init_decode_buffers(1, device, dtype, len(layers))
@@ -266,7 +273,8 @@ class FlashLM(Qwen35Transformer):
             return [v - len(STOPS) for v in history] if music else history
         finally:
             prefetch.cleanup_prefetch_queues()
-            state.release()
+            if state is not None:
+                state.release()
 
 
 class AceMusicFlashTextEncoder(nn.Module):

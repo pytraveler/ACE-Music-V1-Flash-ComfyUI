@@ -88,9 +88,13 @@ workflow, ComfyUI version and console log. Remove private paths and lyrics first
 | Disk | **6.92 GB** for INT8. Optional downloads depend on the workflow. |
 | Saved songs | Up to 8 GiB for recordings and 128 MiB for playback cache. |
 
-Tested on ComfyUI 0.48.1 on Windows with an RTX 5090. The auto backend checks for native Flash
+Tested on ComfyUI 0.47.0 and 0.48.1 on Windows with an RTX 5090. The auto backend checks for native Flash
 support and otherwise uses a private Flash engine. Older builds must provide compatible
 ComfyUI model, attention, prefetch and comfy_kitchen APIs. No core patch is installed.
+
+On ComfyUI 0.47.0, the bundled engine allocates the KV cache directly on the device.
+If an older pack reports `cannot import name 'KVCacheModel'`, update the pack, restart
+ComfyUI and leave `backend=auto`. The error occurs before the checkpoint is loaded.
 
 The minimum VRAM for Flash has not been measured. The download size tells you how much disk
 space to reserve.

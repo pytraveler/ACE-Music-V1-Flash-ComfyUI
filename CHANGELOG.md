@@ -1,5 +1,11 @@
 # Changes
 
+## 0.5.1 - 2026-12-18
+
+- Fixed [#5](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/5). **Generate Song** could fail before loading the checkpoint with `cannot import name 'KVCacheModel'`. On ComfyUI 0.47.0 the bundled engine now allocates the KV cache directly on the device. Builds with the managed cache API keep using it.
+
+Update the node pack, restart ComfyUI and leave **Options > backend** on `auto`. You can keep your existing checkpoint and workflow.
+
 ## 0.5.0 - 2026-12-17
 
 - **Covers after tempo changes.** If the edited score runs longer than the recording, **Transcribe** now uses the piano roll duration plus 10% and two seconds for the ending, up to 600 seconds. Keep `seconds` connected to `duration` for this automatic limit. Lyric timings still follow the original recording.

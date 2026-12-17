@@ -1,4 +1,4 @@
-"""Adapted from ComfyUI 7ab6aa1 on 2026-12-12. GPL-3.0. See NOTICE.md."""
+"""Adapted from ComfyUI 7ab6aa1, updated 2026-12-18. GPL-3.0. See NOTICE.md."""
 
 import torch
 import torch.nn as nn
@@ -20,7 +20,7 @@ from comfy.ldm.modules.attention import AttentionTensorContainer, ComfyAttention
 from comfy import sd1_clip
 import comfy.text_encoders.qwen_vl
 
-from comfy.text_encoders.llama import SPEC_ROWS, BaseLlama, BaseGenerate, FixedKV, FixedKVCache, Int8FixedKVCache, KVCacheModel, Llama2_, MLP, RMSNorm, apply_penalty, apply_rope, penalty_active, precompute_freqs_cis, rope_matrix
+from comfy.text_encoders.llama import SPEC_ROWS, BaseLlama, BaseGenerate, FixedKV, FixedKVCache, Int8FixedKVCache, Llama2_, MLP, RMSNorm, apply_penalty, apply_rope, penalty_active, precompute_freqs_cis, rope_matrix
 from comfy.text_encoders.token_stream import report_generated_tokens
 
 
@@ -1256,12 +1256,14 @@ class Qwen35(BaseLlama, BaseGenerate, torch.nn.Module):
         return ids
 
     def init_kv_cache(self, batch, max_cache_len, device, execution_dtype, mtp=False):
+        from comfy.text_encoders.llama import KVCacheModel
+
         past_key_values = self.init_layer_caches(self.model.config, self.model.layers, batch, max_cache_len, device, execution_dtype)
         extra = [self.mtp.layers[0].self_attn.init_kv_cache(batch, max_cache_len, device, execution_dtype, {}, storage_device="meta")] if mtp else []
         return KVCacheModel(past_key_values, extra)
 
     @staticmethod
-    def init_layer_caches(model_config, layers, batch, max_cache_len, device, execution_dtype):
+    def init_layer_caches(model_config, layers, batch, max_cache_len, device, execution_dtype, storage_device="meta"):
         past_key_values = []
         shared = {}
         tracker = LinearKV.deferred_tracker(device)
@@ -1269,20 +1271,20 @@ class Qwen35(BaseLlama, BaseGenerate, torch.nn.Module):
             if layer.layer_type == "linear_attention":
                 recurrent_state = torch.zeros(
                     [batch, model_config.linear_num_value_heads, model_config.linear_key_head_dim, model_config.linear_value_head_dim],
-                    device="meta", dtype=torch.float32
+                    device=storage_device, dtype=torch.float32
                 )
                 conv_dim = model_config.linear_num_key_heads * model_config.linear_key_head_dim * 2 + model_config.linear_num_value_heads * model_config.linear_value_head_dim
                 conv_state = torch.zeros(
                     [batch, conv_dim, model_config.conv_kernel_size - 1],
-                    device="meta", dtype=execution_dtype
+                    device=storage_device, dtype=execution_dtype
                 )
                 kv = LinearKV(conv_state, recurrent_state, 0, None, None)
                 kv.qkv_buf, kv.proj_buf, kv.gates_buf, kv.sumsq_buf = comfy_kitchen.gated_delta_deferred_buffers(
-                    batch, conv_dim, model_config.linear_num_value_heads, model_config.linear_num_key_heads, execution_dtype, "meta")
+                    batch, conv_dim, model_config.linear_num_value_heads, model_config.linear_num_key_heads, execution_dtype, storage_device)
                 kv.ctl, kv.ctl_tracker = tracker["ctl"], tracker
                 past_key_values.append(kv)
             else:
-                past_key_values.append(layer.self_attn.init_kv_cache(batch, max_cache_len, device, execution_dtype, shared, storage_device="meta"))
+                past_key_values.append(layer.self_attn.init_kv_cache(batch, max_cache_len, device, execution_dtype, shared, storage_device=storage_device))
         return past_key_values
 
 # Tokenizer and Text Encoder Wrappers

@@ -82,7 +82,9 @@ caption + lyrics
 | 磁盘 | INT8 检查点占 **6.92 GB**。其他下载取决于工作流。 |
 | 曲库 | 录音最多 8 GiB，播放缓存最多 128 MiB。 |
 
-已在 Windows、ComfyUI 0.48.1、RTX 5090 上测试。auto 优先使用完整的原生支持，否则使用内置实现。主程序文件保持不变。
+已在 Windows、ComfyUI 0.47.0 和 0.48.1、RTX 5090 上测试。auto 优先使用完整的原生支持，否则使用内置实现。主程序文件保持不变。
+
+在 ComfyUI 0.47.0 上，内置引擎直接在设备上分配 KV 缓存。如果旧版节点包报错 `cannot import name 'KVCacheModel'`，请更新节点包，重启 ComfyUI，并保留 `backend=auto`。此错误发生在加载检查点之前。
 
 尚未测定 Flash 的最低显存要求。检查点大小表示磁盘空间需求。旧版 ComfyUI 仍需提供兼容的模型管理、attention、prefetch 和 comfy_kitchen 接口。
 
