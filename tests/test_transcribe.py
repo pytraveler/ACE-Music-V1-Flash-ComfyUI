@@ -133,6 +133,21 @@ def test_the_score_is_masters_and_the_ui_carries_it_with_its_mark(node, mode):
     assert node["key"] == (recording, ("weights", 1, 2))
 
 
+def test_slower_edited_score_extends_cover_without_changing_the_source(node):
+    from ace_music_flash import notation, phrasing
+
+    original = SONG["seconds"]
+    score = notation.blank(98, 125)
+    mark = edits.track_mark(edits.audio_mark(b"recording", 44100), "full")
+    out = run(score_abc=edits.attach(score, mark), lyrics="[Verse]\nMy own words")
+    assert out["result"][1:3] == ("[Verse]\nMy own words", phrasing.ceiling(188.16))
+    assert node["runs"] == 0
+    assert run()["result"][2] == original
+    assert transcribe.cover_seconds(175.86, notation.blank(2, 125)) == 175.86
+    assert transcribe.cover_seconds(175.86, "X:1") == 175.86
+    assert transcribe.cover_seconds(175.86, notation.blank(200, 60)) == 600
+
+
 def test_the_lyrics_are_the_section_tags_of_the_score(node):
     out = run()
     found = sections.sections(SONG["abc"]["full"])

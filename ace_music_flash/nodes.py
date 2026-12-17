@@ -26,13 +26,16 @@ def inputs(generate=False, batch=False):
         "caption": ("STRING", {"multiline": True, "default": "Warm acoustic pop with piano and guitar"}),
         "lyrics": TEXT,
         "duration": ("FLOAT", {"default": 30.0, "min": 0.0, "max": 600.0, "step": 0.04,
-                               "tooltip": "Maximum seconds. 0 estimates from score or lyrics."}),
+                               "tooltip": "Seconds. In maximum mode, 0 estimates from score or lyrics."}),
         "seed": ("INT", {"default": 7, "min": 0, "max": MAX_SEED, "control_after_generate": True}),
     }
     if batch:
         required["count"] = ("INT", {"default": 3, "min": 1, "max": 16})
     optional = {"score_abc": TEXT} if generate else {}
     optional.update(options=(OPTIONS,), plan_yaml=TEXT)
+    optional["duration_mode"] = (["maximum", "fixed"], {"default": "maximum", "tooltip":
+        "Maximum allows an earlier ending. Fixed generates the requested seconds in 0.04 s steps "
+        "using the bundled backend. Set duration above zero. The final phrase may be cut short."})
     return {"required": required, "optional": optional, "hidden": HIDDEN}
 
 
@@ -116,14 +119,15 @@ class GenerateSong(CheckpointInput):
     def INPUT_TYPES(cls):
         return inputs(generate=True)
 
-    def generate(self, caption, lyrics, duration, seed, score_abc="", options=None, plan_yaml="", unique_id=None):
+    def generate(self, caption, lyrics, duration, seed, score_abc="", options=None, plan_yaml="", unique_id=None,
+                 duration_mode="maximum"):
         mode = (options or {}).get("score_mode", "auto")
         score_abc, edited, saved_plan = edits.resolve(score_abc, caption, lyrics, mode, unique_id)
         if not plan_yaml.strip():
             plan_yaml = saved_plan
         if mode == "provided" and not score_abc.strip():
             raise ValueError("Connect or paste an ABC score in provided mode")
-        run = generation.prepare(caption, lyrics, duration, plan_yaml, options, unique_id)
+        run = generation.prepare(caption, lyrics, duration, plan_yaml, options, unique_id, duration_mode)
         plan = run.plan(caption, lyrics, duration, seed, score_abc, plan_yaml)
         if edited:
             plan["score_source"] = "edited"
@@ -144,8 +148,9 @@ class Plan(CheckpointInput):
     def INPUT_TYPES(cls):
         return inputs()
 
-    def plan(self, caption, lyrics, duration, seed, options=None, plan_yaml="", unique_id=None):
-        run = generation.prepare(caption, lyrics, duration, plan_yaml, options, unique_id)
+    def plan(self, caption, lyrics, duration, seed, options=None, plan_yaml="", unique_id=None,
+             duration_mode="maximum"):
+        run = generation.prepare(caption, lyrics, duration, plan_yaml, options, unique_id, duration_mode)
         plan = run.plan(caption, lyrics, duration, seed, "", plan_yaml, force=True)
         run.progress.finish("Score ready")
         return plan_output(plan)
@@ -161,8 +166,9 @@ class PlanBatch(CheckpointInput):
     def INPUT_TYPES(cls):
         return inputs(batch=True)
 
-    def batch(self, caption, lyrics, duration, seed, count, options=None, plan_yaml="", unique_id=None):
-        run = generation.prepare(caption, lyrics, duration, plan_yaml, options, unique_id)
+    def batch(self, caption, lyrics, duration, seed, count, options=None, plan_yaml="", unique_id=None,
+              duration_mode="maximum"):
+        run = generation.prepare(caption, lyrics, duration, plan_yaml, options, unique_id, duration_mode)
         plans = [run.plan(caption, lyrics, duration, (seed + i) % (MAX_SEED + 1), "", plan_yaml, force=True)
                  for i in range(count)]
         run.progress.finish("Scores ready")

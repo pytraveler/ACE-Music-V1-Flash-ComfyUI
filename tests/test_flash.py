@@ -235,6 +235,22 @@ def test_backend_resolution(monkeypatch):
         resolve.resolve("auto")
 
 
+@pytest.mark.parametrize("kind", [nodes.GenerateSong, nodes.Plan, nodes.PlanBatch])
+def test_duration_mode_is_appended_to_existing_widgets(kind):
+    fields = kind.INPUT_TYPES()["optional"]
+    assert list(fields)[-1] == "duration_mode"
+    assert fields["duration_mode"][0] == ["maximum", "fixed"]
+
+
+def test_fixed_duration_validation_before_model_load():
+    from ace_music_flash import generation
+
+    with pytest.raises(ValueError, match="positive duration"):
+        nodes.GenerateSong().generate("piano", "", 0, 7, duration_mode="fixed")
+    with pytest.raises(ValueError, match="backend auto or bundled"):
+        generation.prepare("piano", "", 120, "", {"backend": "native"}, None, "fixed")
+
+
 def test_sampling_choices_reach_the_renderer_and_metadata(monkeypatch):
     from ace_music_flash import generation
 
@@ -254,8 +270,9 @@ def test_sampling_choices_reach_the_renderer_and_metadata(monkeypatch):
     session.backend = SimpleNamespace(name="bundled", revision="test", reason="", runtime=runtime)
     codes = SimpleNamespace(shape=(1, 2), reshape=lambda n: SimpleNamespace(tolist=lambda: [1, 2]))
     latent = {"samples": SimpleNamespace(shape=(1, 128, 2))}
+    encodes = []
     session.ops = SimpleNamespace(
-        TextEncodeAceMusicFlash=SimpleNamespace(execute=lambda *a, **k: SimpleNamespace(
+        TextEncodeAceMusicFlash=SimpleNamespace(execute=lambda *a, **k: encodes.append(k) or SimpleNamespace(
             result=([[None, {"audio_codes": codes}]], 0.08))),
         EmptyAceMusicFlashLatentAudio=SimpleNamespace(execute=lambda *a: SimpleNamespace(result=(latent,))))
     session.decode = lambda *args: (None, "")
@@ -267,6 +284,14 @@ def test_sampling_choices_reach_the_renderer_and_metadata(monkeypatch):
             info = session.render(plan)[1]["info"]
             assert calls[-1][4:] == (7, 15, 1.0, sampler, scheduler)
             assert (info["sampler"], info["scheduler"]) == (sampler, scheduler)
+            assert "splice" not in encodes[-1]
+    session.opts["duration_mode"] = "fixed"
+    session.render(plan)
+    assert encodes[-1]["splice"] == ([], 2, [])
+    with pytest.raises(RuntimeError, match="requested number"):
+        session.render(dict(plan, duration=120))
+    session.render(plan, splice=([1], 1, []))
+    assert encodes[-1]["splice"] == ([1], 1, [])
 
 
 @pytest.mark.parametrize("option", ["sampler", "scheduler"])
@@ -380,6 +405,11 @@ def test_cover_synchronizes_the_generated_plan_but_keeps_user_yaml(monkeypatch):
             assert planning.plan_data(plan["plan_yaml"]) == dict(
                 bpm=104, timesignature=3, duration=28, caption="swing", language="ru", keyscale="C minor")
     assert calls == [1]
+    session.opts["duration_mode"] = "fixed"
+    plan = session.plan("folk", "", 119.99, 1, score, "")
+    assert plan["duration"] == 120
+    assert plan["options"]["duration_mode"] == "fixed"
+    assert planning.plan_data(plan["plan_yaml"])["duration"] == 120
 
 
 def test_decode_overrides_separation_without_changing_latents(monkeypatch):

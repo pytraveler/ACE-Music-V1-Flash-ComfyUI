@@ -41,7 +41,12 @@ class Session:
         self.opts = opts = {**DEFAULTS, **(options or {})}
         if opts["sampler"] not in SAMPLERS or opts["scheduler"] not in SCHEDULERS:
             raise ValueError(f"Unsupported Flash sampling settings: {opts['sampler']} / {opts['scheduler']}")
-        self.backend = resolve(opts["backend"])
+        requested = opts["backend"]
+        if opts.get("duration_mode") == "fixed":
+            if requested == "native":
+                raise ValueError("Fixed duration requires backend auto or bundled.")
+            requested = "bundled"
+        self.backend = resolve(requested)
         stage(self.progress, "Loading ACE Music Flash")
         choice = opts["checkpoint"]
         if pinned and choice == "auto":
@@ -70,6 +75,8 @@ class Session:
         elif requested == "provided" and not abc.strip():
             raise ValueError("Connect or paste an ABC score in provided mode")
         limit, source = duration_limit(duration, lyrics, abc)
+        if opts.get("duration_mode") == "fixed":
+            limit = round(limit * 25) / 25
         check_tokens(self.clip, caption, lyrics, limit, abc, yaml)
         generated = force or (requested == "auto" and not abc.strip())
         cover = bool(abc.strip() and not yaml.strip() and re.search(r"(?m)^Q:", abc))
@@ -99,6 +106,7 @@ class Session:
         return None
 
     def render(self, plan, score_abc="", plan_yaml="", splice=None):
+        """Fixed length uses the bundled edit sampler with no preserved prefix or suffix."""
         from comfyui_version import __version__
         from nodes import ConditioningZeroOut
 
@@ -123,6 +131,9 @@ class Session:
         if tempo and meta.get("bpm") and str(meta["bpm"]) != tempo[1]:
             announce(self.progress.node_id, [("warn", f"ABC tempo {tempo[1]}. DiT uses plan BPM {meta['bpm']}.")])
         stage(self.progress, "Generating music tokens")
+        fixed = not splice and opts.get("duration_mode") == "fixed"
+        if fixed:
+            splice = ([], round(limit * 25), [])
         if splice and self.backend.name != "bundled":
             raise ValueError("Local token edits require the bundled Flash backend.")
         cond, seconds = self.ops.TextEncodeAceMusicFlash.execute(
@@ -134,6 +145,8 @@ class Session:
             yaml = resolved
             meta = plan_data(yaml)
         count = cond[0][1]["audio_codes"].shape[-1]
+        if fixed and count != splice[1]:
+            raise RuntimeError("ACE Flash did not generate the requested number of music tokens.")
         latent = self.ops.EmptyAceMusicFlashLatentAudio.execute(seconds, 1).result[0]
         if list(latent["samples"].shape) != [1, 128, count]:
             raise RuntimeError("ACE Flash latent length differs from the music tokens")
@@ -198,7 +211,13 @@ class Session:
         return audio, json.dumps(info, ensure_ascii=False, indent=2)
 
 
-def prepare(caption, lyrics, duration, plan_yaml, options, unique_id):
+def prepare(caption, lyrics, duration, plan_yaml, options, unique_id, duration_mode="maximum"):
     validate(caption, lyrics, duration)
     plan_data(plan_yaml)
+    if duration_mode not in ("maximum", "fixed"):
+        raise ValueError("Unknown duration mode")
+    if duration_mode == "fixed":
+        if not duration:
+            raise ValueError("Fixed duration requires a positive duration in seconds.")
+        options = dict(options or {}, duration_mode=duration_mode)
     return Session(options, unique_id)

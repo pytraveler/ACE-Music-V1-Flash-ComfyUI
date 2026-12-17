@@ -232,9 +232,12 @@ use. Leave the switch off if Flash needs the same GPU.
 
 **5 - Cover a song** uses [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) weights under
 **CC BY-NC 4.0**. Choose a recording you have permission to use in Load Audio. Enter a new
-arrangement in Generate Song. Transcribe sends the score, lyrics and source length to the
-generator. Duration is a ceiling. For a batch, Transcribe uses the first recording. Run it on
-its own to review the transcription first.
+arrangement in Generate Song. Transcribe sends the score, lyrics and cover limit to the
+generator. For a batch, Transcribe uses the first recording. Run it on its own to review the transcription.
+
+The `seconds` output normally follows the recording. If the edited score runs longer, Transcribe
+uses its piano roll length plus 10% and two seconds for the ending, up to 600 seconds. Line timings
+stay on the original timeline. Disconnect `seconds -> duration` to set your own length in Generate Song.
 
 ![English cover after execution](docs/cover.jpg)
 
@@ -513,10 +516,16 @@ without sampling again.
 
 ## Song length
 
-`duration` is a ceiling in seconds. The default is 30. A positive value must be between 0.08
+Generate Song, Plan and Plan Batch offer two `duration_mode` settings. In the default
+`maximum` mode, `duration` is a ceiling in seconds. The default is 30. A positive value must be between 0.08
 and 600. The performance can end earlier.
 
-At `duration=0`, Flash estimates the length from the supplied ABC if it can count bars and
+For a two-minute instrumental, leave `lyrics` empty, select `fixed` and set `duration=120`.
+Flash generates music to the requested length, rounded to the nearest 0.04 seconds. The final
+phrase may be cut short. Fixed mode requires positive seconds and backend `auto` or `bundled`.
+With `auto`, the bundled engine handles fixed length.
+
+In `maximum` mode at `duration=0`, Flash estimates the length from the supplied ABC if it can count bars and
 read the meter and tempo. It adds four seconds. Otherwise it allows 12 seconds plus five per
 nonempty lyric line, with a minimum of 30 seconds. Six lines give 42 seconds. Increase the
 limit if the ending gets cut off.

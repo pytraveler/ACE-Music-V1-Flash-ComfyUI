@@ -182,7 +182,9 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 
 ### ACE Flash Transcribe
 
-**5 - Cover a song** 使用 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) 权重，许可为 **CC BY-NC 4.0**，仅限非商业用途。在 Load Audio 中选择有权使用的录音，在 Generate Song 中描述新的编曲。Transcribe 传递乐谱、歌词和原录音时长上限，批量输入时取第一首。也可单独运行检查结果。
+**5 - Cover a song** 使用 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) 权重，许可为 **CC BY-NC 4.0**，仅限非商业用途。在 Load Audio 中选择有权使用的录音，在 Generate Song 中描述新的编曲。Transcribe 传递乐谱、歌词和翻唱时长上限，批量输入时取第一首。也可单独运行检查结果。
+
+`seconds` 默认采用原录音时长。如果编辑后的乐谱比录音长，Transcribe 会采用钢琴卷帘中的时长，额外增加 10% 和 2 秒作为尾奏，最多 600 秒。歌词时间仍对应原录音。若要自定义时长，请断开 `seconds → duration` 连线，在 Generate Song 中设置。
 
 ![运行后的英文翻唱工作流](docs/cover.jpg)
 
@@ -353,7 +355,9 @@ acemusic ps
 
 ## 歌曲长度
 
-`duration` 是时长上限，默认为 30 秒。手动设置范围为 0.08 至 600 秒。音乐可能提前结束。
+Generate Song、Plan 和 Plan Batch 支持两种 `duration_mode`。默认模式 `maximum` 下，`duration` 是时长上限，默认为 30 秒。手动设置范围为 0.08 至 600 秒。音乐可能提前结束。
+
+要生成恰好两分钟的纯音乐，请留空 `lyrics`，选择 `fixed` 并设置 `duration=120`。Flash 会生成指定时长的音乐，时长四舍五入到最接近的 0.04 秒。最后一句可能被截断。固定模式要求时长为正数，后端选择 `auto` 或 `bundled`。`auto` 会使用内置引擎。
 
 设置 `duration=0` 后，如果传入的 ABC 含有可读取的小节、拍号和速度，插件会估算谱长并加 4 秒。否则按 12 秒加每行非空歌词 5 秒计算，至少 30 秒。六行歌词对应 42 秒。如果结尾被截断，请提高上限。
 

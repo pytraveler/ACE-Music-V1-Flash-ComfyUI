@@ -1,5 +1,15 @@
 # Changes
 
+## 0.5.0 - 2026-12-17
+
+- **Covers after tempo changes.** If the edited score runs longer than the recording, **Transcribe** now uses the piano roll duration plus 10% and two seconds for the ending, up to 600 seconds. Keep `seconds` connected to `duration` for this automatic limit. Lyric timings still follow the original recording.
+- **Fixed song length.** In **Generate Song**, **Plan** and **Plan Batch**, select `duration_mode=fixed` and set `duration=120` for exactly two minutes. Flash generates music in 0.04-second steps. The final phrase can be cut short. Fixed mode requires a positive duration and uses the bundled engine with `backend=auto` or `bundled`.
+- Existing workflows default to `maximum`, so a song can finish early. Disconnect the `duration` input to enter your own time.
+
+Restart ComfyUI and refresh the browser after updating.
+
+Special thanks to Alex ([@Aleks_records](https://t.me/Aleks_records)) for thorough testing, detailed bug reports and valuable suggestions for improving the project!
+
 ## 0.4.0 - 2026-12-16
 
 - **Transcribe and Load MIDI** now remember an empty lyrics edit for the current recording. After the first run, choose **Edit lyrics > Clear lyrics > Apply** to keep section tags only. Delete the tags too for a blank output. **Reset lyrics** restores the original words on the next run. [#3](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/3)

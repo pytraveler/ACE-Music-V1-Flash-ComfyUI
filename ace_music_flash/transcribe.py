@@ -8,7 +8,7 @@ import re
 import logging
 
 from . import edits, languages
-from .constants import CATEGORY, DEFAULTS, MAX_SEED, OPTIONS_TYPE, SCORE_MODELS, WRITER_AUTO
+from .constants import CATEGORY, DEFAULTS, MAX_SECONDS, MAX_SEED, OPTIONS_TYPE, SCORE_MODELS, WRITER_AUTO
 from .progress import Band, NodeProgress, announce, interrupted, refuse, translate_interrupt
 
 log = logging.getLogger(__name__)
@@ -301,11 +301,26 @@ def _beat_findings(track, score: str, listen: str = LISTEN_CHOICES[0]) -> list:
     return [("warn", said.format(written=written, heard=found[0]))]
 
 
+def cover_seconds(original, edited_score):
+    """Allow a longer edited score to finish, keeping source timings on the original clock."""
+    if edited_score:
+        from . import notation, phrasing
+
+        try:
+            seconds = notation.read(edited_score)["seconds"]
+        except ValueError:
+            return original
+        if seconds > original:
+            return min(MAX_SECONDS, phrasing.ceiling(seconds))
+    return original
+
+
 class Transcribe:
     """A recording in, a cover-ready score and its lyrics out."""
 
     DESCRIPTION = (
         "Connect score_abc, lyrics and seconds to ACE Flash Generate Song and give the cover a new caption. "
+        "The seconds output allows extra time for a longer edited score. Line timings follow the recording. "
         "Edit the lyrics or enable recognition for vocals. The original audio stays local. "
         "SheetSage2 weights are for non-commercial use (CC BY-NC 4.0)."
     )
@@ -442,13 +457,16 @@ class Transcribe:
                                 for chosen in MODE_CHOICES}]}
         if written is not None:
             ui[edits.SCORE_UI] = [written]
+        limit = cover_seconds(track["seconds"], score if keep_score else "")
         summary = "{} sections, {:.0f} seconds".format(len(found), track["seconds"])
+        if limit != track["seconds"]:
+            summary += ", cover limit {:.1f} seconds".format(limit)
         if heard_in:
             summary += ", words heard in {}".format(heard_in)
         if taken is not None:
             summary += ", {} {} from Whisper".format(taken, "word" if taken == 1 else "words")
         node_progress.finish(summary)
-        return {"ui": ui, "result": (score, words_out, track["seconds"], json.dumps(timings, ensure_ascii=False))}
+        return {"ui": ui, "result": (score, words_out, limit, json.dumps(timings, ensure_ascii=False))}
 
     def _timings(self, track, lines, settings, progress, unique_id, findings):
         from . import devices, download
