@@ -46,6 +46,7 @@ caption + lyrics
 - [示例工作流](#示例工作流)
 - [节点](#节点)
   - [ACE Flash Generate Song](#ace-flash-generate-song)
+  - [ACE Flash Save Song](#ace-flash-save-song)
   - [ACE Flash Write Song](#ace-flash-write-song)
   - [ACE Flash Transcribe](#ace-flash-transcribe)
   - [ACE Flash Load MIDI](#ace-flash-load-midi)
@@ -129,6 +130,7 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 | 9 | [Try a Flash LoRA](#ace-flash-lora) | 试用适配器 | Flash，可选本地 LoRA |
 | 10 | [Instrumental](#ace-flash-generate-song) | 生成纯音乐 | Flash |
 | 11 | [Long song](#ace-flash-generate-song) | 生成带重复副歌的长歌 | Flash |
+| 12 | [Save a song](#ace-flash-save-song) | 一起保存音频、乐谱、歌词和生成参数 | Flash |
 
 ## 节点
 
@@ -162,6 +164,14 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 
 更换种子会保留修改。更改描述、歌词或乐谱模式会暂停使用原修改。勾选 **Keep for new words** 可沿用，**Reset score** 可清除。手动粘贴的普通 ABC 可直接使用。编辑乐谱会同步 YAML 的速度、调性和拍号。**Options > transpose** 可在渲染时升降一个八度以内。
 
+### ACE Flash Save Song
+
+![ACE Flash Save Song 已启用 ABC 乐谱、MIDI、歌词和 JSON 导出](docs/save.jpg)
+
+在 **12 - Save a song** 中，连接同一个 Generate Song 节点的 `audio` 和 `generation_info`。使用默认的 `filename_prefix` 时，第一首保存为 `output/ACE-Flash/Song_00001.flac`。每个版本都有独立编号。四个开关分别控制是否在同一目录下用相同编号保存 ABC 乐谱（`.abc`）、MIDI（`.mid`）、歌词（`.txt`）和原始生成参数（`.json`）。
+
+始终保存 FLAC，缺少数据的文件会跳过。如果乐谱中途截断，MIDI 可能只包含完整的小节组。连接 `score_abc` 或 `lyrics` 可替换导出的乐谱或歌词，原始 JSON 保持不变。此导出功能独立于 **Saved songs** 曲库。
+
 ### ACE Flash Write Song
 
 在 **2 - Write and sing** 的 `idea` 中输入创意。把 `caption` 和 `lyrics` 接到 Generate Song 的同名输入。在 `instructions` 中补充要求，例如“两段短主歌”。写词和演唱各用一个种子。
@@ -173,6 +183,8 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 #### 模型列表
 
 **Model list** 显示 Write Song 和 Transcribe 共用的 GGUF。点击 **Add a model**，填写 Hugging Face 仓库，然后点击 **Check it** 选择文件。要导入 YuE2 的目录，请点击 **Import JSON** 并选择 `writers.json` 副本。确认前可预览新增项，冲突项会跳过。ACE 的列表单独保存在 `ComfyUI/user/ace_music_flash/writers.json`。
+
+在需要更改的节点中打开 **Model list**。**Use it** 只设置当前节点的 `model`，点击时不会下载模型。如果 `model` 已接线，请先断开。可按名称、文件或文件夹搜索，按可用状态筛选，并用星标收藏。勾选 **Search nested folders** 可搜索子目录，移动文件后点击 **Rescan folders**。分卷 GGUF 必须齐全。星标和状态不会写入工作流。
 
 ![GGUF 目录中的下载大小、已安装模型和 Import JSON 按钮](docs/catalog.jpg)
 
@@ -188,7 +200,7 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 
 `seconds` 默认采用原录音时长。如果编辑后的乐谱比录音长，Transcribe 会采用钢琴卷帘中的时长，额外增加 10% 和 2 秒作为尾奏，最多 600 秒。歌词时间仍对应原录音。若要自定义时长，请断开 `seconds → duration` 连线，在 Generate Song 中设置。
 
-![运行后的英文翻唱工作流](docs/cover.jpg)
+![使用 HeadBeats 和手动输入的歌词翻唱](docs/cover.jpg)
 
 ```text
 [Load Audio] -> [Transcribe] -- score_abc --> [Generate Song]
@@ -199,6 +211,10 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 #### 乐谱与歌词
 
 Transcribe 的 `score_model` 默认使用合并的 BF16 权重。选择 **SheetSage2 + MERT2 (FP32)** 可使用原始权重。`download=auto` 只下载缺少的文件（共 2.57 GiB）。离线使用时，将 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) 的 `model.safetensors` 放入 `ComfyUI/models/SheetSage2/`，将 [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) 的同名文件放入 `ComfyUI/models/MERT2/`。FP32 占用更多显存，音符和节奏可能变化，仍可能出现速度错误或不完整的小节。乐谱编辑仅适用于原模型。
+
+`score_model` 还提供两个基于 [SheetSage2 Refined](https://huggingface.co/anime-song/SheetSage2-Refined/tree/5e9c494941b8c0bb322d9f17f365a6f886d5e562) 的选项（约 2.76 GiB，CC BY-NC 4.0）。**SheetSage2 Refined + HeadBeats** 单独计算节拍和小节网格，保留 Refined 检测到的音符时间。量化后的乐谱可能不同。`model` 仍单独选择处理歌词的 GGUF。
+
+两种模式都需要 PyTorch 和 torchaudio 2.8 或更高版本。HeadBeats 还需要 `numba>=0.60`。若设置 `download=off`，请将 `config.json`、`decoder.safetensors`、`bar_features.safetensors` 和 `sheetsage2/`、`heads/` 两个目录按原结构放入 `ComfyUI/models/audio_encoders/sheetsage2_refined/`。只有 HeadBeats 需要 `heads/beat-v7u.safetensors`。使用 `download=auto` 从 Refined 切换到 HeadBeats 时只需补下载该文件。
 
 - **full** 保留旋律与和弦，**melody** 省略和弦。变速歌曲可选每分钟分析，窗口交界处可能出现不完整小节。缓存最近八次转录。
 - **Edit lyrics** 和 **Edit score** 的修改与录音绑定，可分别重置。乐谱还与 mode 和 listen 绑定。已有歌词时可关闭 lyrics_auto_recognition，直接填入各段。仅有段落标签会生成纯音乐。

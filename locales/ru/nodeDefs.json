@@ -290,7 +290,8 @@
         "name": "Определить время строк"
       },
       "score_model": {
-        "name": "Модель транскрипции"
+        "name": "Модель транскрипции",
+        "tooltip": "Refined уточняет аккорды. HeadBeats строит независимую сетку долей. Только для некоммерческого использования."
       }
     }
   },
@@ -383,6 +384,38 @@
       },
       "options": {
         "name": "Настройки"
+      }
+    }
+  },
+  "AceFlashSaveSong": {
+    "display_name": "ACE Flash · Сохранить песню",
+    "inputs": {
+      "audio": {
+        "name": "Аудио"
+      },
+      "filename_prefix": {
+        "name": "Префикс имени файла"
+      },
+      "save_abc": {
+        "name": "Партитура ABC"
+      },
+      "save_midi": {
+        "name": "Партитура MIDI"
+      },
+      "save_lyrics": {
+        "name": "Текст TXT"
+      },
+      "save_json": {
+        "name": "Параметры JSON"
+      },
+      "generation_info": {
+        "name": "Данные генерации"
+      },
+      "score_abc": {
+        "name": "Партитура ABC"
+      },
+      "lyrics": {
+        "name": "Текст песни"
       }
     }
   }

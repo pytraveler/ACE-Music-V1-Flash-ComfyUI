@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import {
-    ask, buttonRow, confirmed, element, frame, graphChanged, installStyle, warned, widgetNamed,
+    ask, buttonRow, confirmed, element, frame, graphChanged, installStyle, setWidgetValue, warned, widgetNamed,
 } from "./aceflash_controls.js";
 
 export const NODES = ["AceFlashWriteSong", "AceFlashTranscribe"];
@@ -19,13 +19,9 @@ const LIST_TOOLTIP =
     "Add, edit and delete the models the 'model' list offers, and check one before it downloads. " +
     "Any GGUF with a chat template put into models/LLM is offered without being added.";
 const INTRO =
-    "The language models ACE Flash Write Song can use. A model from Hugging Face " +
+    "Language models for Write Song and Transcribe. A model from Hugging Face " +
     "downloads into models/LLM the first time a run picks it. The list is kept in writers.json in " +
     "ComfyUI's user folder, so it outlives an update of the pack.";
-const FOUND_TEXT =
-    "Found in your model folders and in Ollama. These are offered too, and there is nothing to edit: " +
-    "they are files, not entries. Put any GGUF with a chat template into models/LLM and it appears here.";
-const NONE_FOUND = "No other GGUF that can write was found in your model folders.";
 const EMPTY = "Nothing in the list. 'Add a model' puts one here; the files found below are offered anyway.";
 const LOCKED = "The list file cannot be written right now; the message at the top says why.";
 const FORM_NOTE =
@@ -42,19 +38,47 @@ const REFRESH_TOOLTIP =
     "Reads the list and the model folders again and updates every 'model' list in this graph -- after a " +
     "model was copied in by hand, or writers.json was edited outside this window.";
 
+const STATUS = { disk: "On disk", download: "Download needed", missing: "Files missing" };
+let details = new Map();
+
+function availability(row) {
+    if (row.on_disk) return "disk";
+    return row.usable && !row.local ? "download" : "missing";
+}
+
+function optionLabel(value) {
+    const row = details.get(value);
+    if (!row) return value;
+    const star = row.favorite ? "\u2605 " : "";
+    const info = [!row.on_disk && row.download_gb ? row.download_gb + " GB" : "", row.vram].filter(Boolean);
+    const name = row.name || value;
+    return star + "[" + STATUS[availability(row)] + "] " + name + (info.length ? " (" + info.join(", ") + ")" : "");
+}
+
 const STYLE = `
 .aceflash-models { width: min(900px, 95vw); height: min(86vh, 860px); gap: 8px; }
 .aceflash-models.aceflash-m-form { width: min(680px, 94vw); height: auto; max-height: calc(100vh - 48px); }
+.aceflash-m-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
+.aceflash-m-tools label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.aceflash-m-tools input[type=search] { flex: 1; min-width: 135px; }
+.aceflash-m-tools select, .aceflash-m-tools input[type=search] { width: auto; color: inherit; background: var(--comfy-input-bg, #292929);
+    border-radius: 6px; border: 1px solid var(--border-color, #555); padding: 6px 8px; font: inherit; }
+.aceflash-models .aceflash-m-card .aceflash-m-star { font-size: 18px; border: none; padding: 0 3px; background: transparent; }
+.aceflash-m-star[aria-pressed=true] { color: #efbf58; }
+@container (max-width: 600px) {
+    .aceflash-m-card { flex-wrap: wrap; }
+    .aceflash-m-card .aceflash-m-acts { width: 100%; justify-content: flex-end; }
+}
 .aceflash-m-title { font-size: 15px; font-weight: 600; }
 .aceflash-m-note { font-size: 12px; line-height: 1.45; color: var(--descrip-text, #999); }
 .aceflash-m-banner { font-size: 12px; line-height: 1.45; color: #E0A33E; padding: 6px 9px; border-radius: 6px;
     border: 1px solid #8a6a2a; background: rgba(224, 163, 62, 0.1); white-space: pre-line; }
-.aceflash-m-list { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column;
-    gap: 6px; padding-right: 4px; }
+.aceflash-m-list { flex: 1 1 auto; min-height: 100px; overflow: auto; container-type: inline-size;
+    display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
 .aceflash-m-card { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 7px;
     border: 1px solid var(--border-color, #4e4e4e); background: var(--comfy-input-bg, #2b2b2b); }
 .aceflash-m-broken { border-style: dashed; }
-.aceflash-m-body { flex: 1 1 auto; min-width: 0; }
+.aceflash-m-body { flex: 1 1 0; min-width: 0; }
 .aceflash-m-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .aceflash-m-name { font-size: 13px; font-weight: 600; word-break: break-word; }
 .aceflash-m-tag { flex: 0 0 auto; font-size: 10px; padding: 0 6px; border-radius: 999px;
@@ -66,16 +90,6 @@ const STYLE = `
 .aceflash-m-where { margin-top: 3px; font-size: 11px; color: var(--descrip-text, #999); word-break: break-all;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .aceflash-m-acts { flex: 0 0 auto; display: flex; gap: 6px; }
-.aceflash-m-heading { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; padding-top: 10px;
-    border-top: 1px solid var(--border-color, #4e4e4e); font-size: 12px; line-height: 1.45;
-    color: var(--descrip-text, #999); }
-.aceflash-m-heading > div { flex: 1 1 auto; min-width: 0; }
-.aceflash-m-heading button { flex: 0 0 auto; white-space: nowrap; }
-.aceflash-m-path { margin-top: 3px; font-size: 11px; word-break: break-all;
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-.aceflash-m-foundlist { display: flex; flex-direction: column; }
-.aceflash-m-found { padding: 2px 10px; font-size: 12px; line-height: 1.5; color: var(--descrip-text, #aaa);
-    word-break: break-all; }
 .aceflash-m-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .aceflash-m-said { flex: 1 1 200px; min-width: 0; font-size: 12px; color: var(--descrip-text, #999); }
 .aceflash-m-failed { color: #E06C4E; }
@@ -132,8 +146,9 @@ function modelNodes() {
 function mend(node, offered) {
     const widget = widgetNamed(node, WIDGET);
     if (!widget) return false;
+    widget.options ??= {};
+    widget.options.getOptionLabel = optionLabel;
     if (offered) {
-        widget.options = widget.options || {};
         widget.options.values = offered;
     }
     const next = successor(widget.value, widget.options?.values);
@@ -165,26 +180,17 @@ function holding(name) {
     return modelNodes().filter((node) => stem(widgetNamed(node, WIDGET)?.value) === wanted).length;
 }
 
-function choicesIn(info, type) {
-    const input = info?.[type]?.input;
-    const spec = input?.required?.[WIDGET] ?? input?.optional?.[WIDGET];
-    if (Array.isArray(spec?.[0])) return spec[0];
-    if (spec?.[0] === "COMBO" && Array.isArray(spec[1]?.options)) return spec[1].options;
-    return null;
+function updateModels(payload) {
+    const rows = [...payload.entries, ...payload.found.map((row) => ({ ...row, on_disk: true }))];
+    details = new Map(rows.map((row) => [row.label, row]));
+    applyChoices(payload.choices);
 }
 
 async function freshen() {
     const nodes = modelNodes();
     if (!nodes.length) return;
-    const type = nodes[0].type;
-    let offered = null;
-    try {
-        const response = await api.fetchApi("/object_info/" + encodeURIComponent(type));
-        if (response.ok) offered = choicesIn(await response.json(), type);
-    } catch (error) {
-        console.warn("[ACE Flash] the model list could not be read again:", error);
-    }
-    if (offered) applyChoices(offered);
+    const { payload, error } = await call("");
+    if (!error) updateModels(payload);
 }
 
 function mendAll() {
@@ -373,9 +379,9 @@ function openForm(held, onSaved) {
     return made;
 }
 
-export function openModelList() {
+export function openModelList(node) {
     installStyle(STYLE_ID, STYLE);
-    const made = frame({});
+    const made = frame({ size: "models" });
     const panel = made.panel;
     panel.classList.add("aceflash-models");
     panel.appendChild(element("div", "aceflash-m-title", "Model list"));
@@ -386,6 +392,26 @@ export function openModelList() {
     const away = element("div", "aceflash-m-banner");
     away.hidden = true;
     panel.appendChild(away);
+    const tools = element("div", "aceflash-m-tools");
+    const search = element("input");
+    search.type = "search";
+    search.placeholder = "Search by name, file or folder";
+    search.setAttribute("aria-label", search.placeholder);
+    const filter = element("select");
+    filter.setAttribute("aria-label", "Availability");
+    filter.add(new Option("All models", ""));
+    for (const [value, label] of Object.entries(STATUS)) filter.add(new Option(label, value));
+    const nested = element("input");
+    nested.type = "checkbox";
+    const label = element("label");
+    label.append(nested, "Search nested folders");
+    const folder = button(FOLDER_LABEL, "", FOLDER_TOOLTIP);
+    folder.addEventListener("click", () => reveal("folder", tell));
+    tools.append(search, filter, label, folder);
+    panel.appendChild(tools);
+    search.addEventListener("input", draw);
+    filter.addEventListener("change", draw);
+    nested.addEventListener("change", () => load({ nested: nested.checked }));
     const list = element("div", "aceflash-m-list");
     panel.appendChild(list);
 
@@ -394,7 +420,7 @@ export function openModelList() {
     const adding = button("Add a model", "aceflash-go");
     const restoring = button("Restore the packaged entries");
     const opening = button("Open writers.json", "", FILE_TOOLTIP);
-    const refreshing = button("Refresh", "", REFRESH_TOOLTIP);
+    const refreshing = button("Rescan folders", "", REFRESH_TOOLTIP);
     const shutting = button("Close");
     const importing = button("Import JSON");
     foot.append(said, adding, importing, restoring, opening, refreshing, shutting);
@@ -470,8 +496,53 @@ export function openModelList() {
         return tag;
     }
 
+    function useButton(row) {
+        function problem() {
+            if (!node?.graph || !modelNodes().includes(node)) return "The node has been removed.";
+            const input = node.inputs?.find((one) => one.name === WIDGET);
+            if (input?.link != null) return "Change the connected model at its source.";
+            const combo = widgetNamed(node, WIDGET);
+            if (combo?.type !== "combo" || !combo.options?.values?.includes(row.label)) {
+                return "This model is unavailable in the dropdown.";
+            }
+            return availability(row) === "missing" ? "The model files are missing." : "";
+        }
+        const why = problem();
+        const use = button("Use it", "aceflash-go", why || "Set model on this node");
+        use.disabled = Boolean(why);
+        use.addEventListener("click", async () => {
+            const issue = problem();
+            if (issue) return tell(issue, true);
+            use.disabled = true;
+            const { payload, error } = state.refused ? await call("") : await call("/configure", { rescan: true });
+            if (!panel.isConnected) return;
+            use.disabled = false;
+            if (error) return tell(error, true);
+            state = payload;
+            updateModels(payload);
+            const current = details.get(row.label);
+            const changed = !current || availability(current) !== availability(row)
+                || (row.where || "") !== (current.where || current.path || "");
+            const reason = problem();
+            if (changed || reason) {
+                draw();
+                return tell(reason || "The files changed. Choose a model again.", true);
+            }
+            setWidgetValue(node, WIDGET, row.label);
+            made.close();
+        });
+        return use;
+    }
+
     function card(row) {
         const box = element("div", "aceflash-m-card" + (row.usable ? "" : " aceflash-m-broken"));
+        const star = button(row.favorite ? "\u2605" : "\u2606", "aceflash-m-star",
+            row.favorite ? "Remove from favorites" : "Add to favorites");
+        star.setAttribute("aria-pressed", String(Boolean(row.favorite)));
+        star.setAttribute("aria-label", star.title + ": " + row.label);
+        star.disabled = !row.usable || Boolean(lockedWhy());
+        star.addEventListener("click", () => load({ label: row.label, favorite: !row.favorite }));
+        box.appendChild(star);
         const body = element("div", "aceflash-m-body");
         const head = element("div", "aceflash-m-head");
         if (row.from_pack) head.appendChild(element("span", "aceflash-m-tag", "from the pack"));
@@ -480,10 +551,16 @@ export function openModelList() {
         body.appendChild(head);
         const facts = [row.vram, row.note].filter(Boolean).join(DOT);
         if (facts) body.appendChild(element("div", "aceflash-m-facts", facts));
-        const where = row.local ? row.file : [row.repo, row.file].filter(Boolean).join("  ");
+        const source = row.local ? "" : [row.repo, row.file].filter(Boolean).join("  ");
+        const where = [row.folder, source || row.file].filter(Boolean).join(DOT);
         if (where) body.appendChild(element("div", "aceflash-m-where", where));
         box.appendChild(body);
         const acts = element("div", "aceflash-m-acts");
+        acts.appendChild(useButton(row));
+        if (row.scanned) {
+            box.appendChild(acts);
+            return box;
+        }
         const change = button("Edit");
         const drop = button("Delete", "aceflash-m-drop");
         change.addEventListener("click", () => openForm(row, (payload) => {
@@ -517,25 +594,20 @@ export function openModelList() {
             paintSaid();
             return;
         }
-        if (!state.entries.length) list.appendChild(element("div", "aceflash-m-note", EMPTY));
-        for (const row of state.entries) list.appendChild(card(row));
-        const heading = element("div", "aceflash-m-heading");
-        const words = element("div", "", FOUND_TEXT);
-        if (state.folder) words.appendChild(element("div", "aceflash-m-path", state.folder));
-        heading.appendChild(words);
-        const folder = button(FOLDER_LABEL, "", state.refused || FOLDER_TOOLTIP);
+        nested.checked = state.nested;
+        nested.disabled = Boolean(lockedWhy());
         folder.disabled = Boolean(state.refused);
-        folder.addEventListener("click", () => reveal("folder", tell));
-        heading.appendChild(folder);
-        list.appendChild(heading);
-        const found = element("div", "aceflash-m-foundlist");
-        if (!state.found.length) found.appendChild(element("div", "aceflash-m-found", NONE_FOUND));
-        for (const row of state.found) {
-            const line = element("div", "aceflash-m-found", row.label);
-            line.title = row.path;
-            found.appendChild(line);
-        }
-        list.appendChild(found);
+        const query = search.value.trim().toLocaleLowerCase();
+        const scanned = state.found.map((row) => ({
+            ...row, scanned: true, usable: true, on_disk: true, where: row.path, local: true,
+        }));
+        const visible = [...state.entries, ...scanned].filter((row) =>
+            (!filter.value || filter.value === availability(row)) &&
+            [row.label, row.repo, row.file, row.folder, row.note].join(" ").toLocaleLowerCase().includes(query));
+        visible.sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)));
+        for (const row of visible) list.appendChild(card(row));
+        if (!visible.length) list.appendChild(element("div", "aceflash-m-note",
+            query || filter.value ? "No models match." : EMPTY));
         const coming = state.restorable || [];
         const why = lockedWhy();
         restoring.disabled = !coming.length || Boolean(why);
@@ -548,14 +620,17 @@ export function openModelList() {
         paintSaid();
     }
 
-    async function load() {
-        const { payload, error } = await call("");
+    async function load(change) {
+        panel.inert = true;
+        const { payload, error } = change ? await call("/configure", change) : await call("");
+        panel.inert = false;
+        if (error && state) nested.checked = state.nested;
         if (error) {
             tell(error, true);
             return;
         }
         state = payload;
-        applyChoices(payload.choices);
+        updateModels(payload);
         draw();
     }
 
@@ -605,7 +680,7 @@ export function openModelList() {
     refreshing.addEventListener("click", async () => {
         refreshing.disabled = true;
         message = "";
-        await load();
+        await load(state?.refused ? null : { rescan: true });
         refreshing.disabled = false;
     });
     shutting.addEventListener("click", () => made.close());
@@ -631,7 +706,9 @@ app.registerExtension({
         nodeType.prototype.onNodeCreated = function () {
             const result = onNodeCreated?.apply(this, arguments);
             try {
-                buttonRow(this, BUTTONS, [{ label: LIST_LABEL, tooltip: LIST_TOOLTIP, onClick: () => openModelList() }]);
+                if (!details.size) queueMicrotask(() => freshen().catch(console.warn));
+                mend(this);
+                buttonRow(this, BUTTONS, [{ label: LIST_LABEL, tooltip: LIST_TOOLTIP, onClick: () => openModelList(this) }]);
             } catch (error) {
                 console.error("[ACE Flash] the Model list button could not be added to this node:", error);
             }

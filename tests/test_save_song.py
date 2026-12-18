@@ -1,0 +1,85 @@
+"""Numbered song exports without ComfyUI or model weights."""
+
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+
+from ace_music_flash import notation, save_song
+from ace_music_flash.midi import smf
+
+
+def test_generation_info_and_independent_overrides():
+    score = notation.blank(4, 125) + "\n\n"
+    text = json.dumps(dict(format="ace-flash-info/1", score_abc=score, lyrics="rain", lm_seed=5))
+    files, warnings = save_song.companions(text, None, None, True, True, True, True)
+    assert not warnings
+    assert files["abc"].decode() == score
+    assert files["txt"] == b"rain"
+    assert files["json"].decode() == text
+    assert smf.read(files["mid"]).format == 1
+    other = notation.blank(1, 90)
+    files, warnings = save_song.companions(text, other, "snow", True, False, True, False)
+    assert files == {"abc": other.encode(), "txt": b"snow"}
+    assert not warnings
+    files, warnings = save_song.companions(text, "", "", False, False, True, False)
+    assert not files and not warnings
+
+
+def test_no_score_or_incomplete_score():
+    files, warnings = save_song.companions("", "X:1", None, True, True, True, True)
+    assert files == {"abc": b"X:1"}
+    assert any("MIDI" in note for note in warnings)
+    files, warnings = save_song.companions("", None, None, False, False, False, False)
+    assert not files and not warnings
+    with pytest.raises(ValueError):
+        save_song.companions("{}", None, None, True, True, True, True)
+
+
+def test_concurrent_takes_do_not_mix_or_replace_existing_files(monkeypatch, tmp_path):
+    monkeypatch.setattr(save_song, "write_flac", lambda file, wave, *_: file.write(wave))
+    (tmp_path / "Song_00001.abc").write_bytes(b"existing")
+
+    def render(index):
+        data = str(index).encode()
+        return save_song.write_take(tmp_path, "Song", 1, data, 48000, {}, {"txt": data})[0]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        names = list(pool.map(render, range(8)))
+    assert len(set(names)) == 8
+    for i, name in enumerate(names):
+        assert (tmp_path / name).read_bytes() == (tmp_path / name).with_suffix(".txt").read_bytes() == str(i).encode()
+    assert (tmp_path / "Song_00001.abc").read_bytes() == b"existing"
+    assert not (tmp_path / "Song_00001.flac").exists()
+
+
+def test_write_failure_leaves_no_partial_files(monkeypatch, tmp_path):
+    def fail(file, *args):
+        file.write(b"incomplete")
+        raise OSError("no space")
+
+    monkeypatch.setattr(save_song, "write_flac", fail)
+    with pytest.raises(OSError, match="no space"):
+        save_song.write_take(tmp_path, "Song", 1, None, 48000, {}, {"abc": b"score"})
+    assert not list(tmp_path.iterdir())
+
+
+def test_node_batch_and_output_boundary(monkeypatch, tmp_path):
+    class Wave(list):
+        ndim = 3
+        shape = (2, 1, 4800)
+
+    audio = dict(waveform=Wave([b"a", b"b"]), sample_rate=48000)
+    folder = SimpleNamespace(get_output_directory=lambda: str(tmp_path),
+                             get_save_image_path=lambda *args: (tmp_path, "test", 4, "", "test"))
+    monkeypatch.setitem(sys.modules, "folder_paths", folder)
+    monkeypatch.setitem(sys.modules, "comfy.cli_args", SimpleNamespace(args=SimpleNamespace(disable_metadata=True)))
+    monkeypatch.setattr(save_song, "write_flac", lambda file, wave, *_: file.write(wave))
+    save = save_song.SaveSong().save
+    with pytest.raises(ValueError, match="output"):
+        save(audio, "../outside")
+    out = save(audio, "test", False, False, True, False, lyrics="hello")
+    assert [a["filename"] for a in out["ui"]["audio"]] == ["test_00004.flac", "test_00005.flac"]
+    assert sorted(p.suffix for p in tmp_path.iterdir()) == [".flac", ".flac", ".txt", ".txt"]

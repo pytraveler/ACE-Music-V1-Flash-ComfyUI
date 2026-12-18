@@ -181,3 +181,62 @@ def test_sheet_merge_uses_b_times_a_and_tied_embedding(monkeypatch):
     assert merged["output_projection.weight"] is adapter["token_embedding.weight"]
     assert torch.equal(merged["encoder.layers.0.attn.out_proj.weight"], torch.eye(2) + 128)
     assert not any(key.startswith("adapter.") for key in merged)
+
+
+def test_refined_downloads_only_the_selected_components(tmp_path, monkeypatch):
+    from ace_music_flash.sheetsage import refined
+
+    monkeypatch.setenv(paths.ENV_ROOT, str(tmp_path))
+    requests = []
+
+    def fetch(repo, wanted, title, progress, revision, sizes):
+        requests.append(set(wanted))
+        assert repo == refined.REPO and revision == refined.REVISION
+        assert set(wanted) == set(sizes)
+        raise download.DownloadError("test")
+
+    monkeypatch.setattr(download, "fetch", fetch)
+    with pytest.raises(FileNotFoundError, match="sheetsage2_refined"):
+        refined.weights(True, {"download": "off"}, None)
+    for hybrid in (False, True):
+        with pytest.raises(download.DownloadError, match="test"):
+            refined.weights(hybrid, {}, None)
+    assert requests == [set(refined.FILES), set(refined.FILES) | {refined.BEAT_HEAD}]
+
+
+def test_refined_adds_only_missing_beat_head_and_respects_conflicts(tmp_path, monkeypatch):
+    from ace_music_flash.sheetsage import refined
+    import hashlib
+    from pathlib import Path
+
+    monkeypatch.setenv(paths.ENV_ROOT, str(tmp_path))
+    root = tmp_path / "audio_encoders" / refined.DIRECTORY
+    root.mkdir(parents=True)
+    (root / "config.json").write_bytes(b"{}")
+    monkeypatch.setattr(refined, "CONFIG_HASH", hashlib.sha256(b"{}").hexdigest())
+    monkeypatch.setattr(refined, "FILES", {"config.json": 2})
+    calls = []
+
+    def transfer(repo, item, revision, token, base, progress):
+        calls.append(item.dest)
+        assert revision == refined.REVISION
+        path = Path(item.dest)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(bytes(item.size))
+        return item.size
+
+    monkeypatch.setattr(download, "fetch_item", transfer)
+    monkeypatch.setattr(download, "access_token", lambda: None)
+    monkeypatch.setattr(download, "plan", lambda *args: pytest.fail("No network listing"))
+    assert refined.weights(False, {"download": "off"}, None)[0] == root
+    with pytest.raises(FileNotFoundError):
+        refined.weights(True, {"download": "off"}, None)
+    assert not calls
+    assert refined.weights(True, {}, None)[0] == root
+    head = root / refined.BEAT_HEAD
+    assert calls == [str(head)]
+    head.write_bytes(b"local")
+    with pytest.raises(download.DownloadError, match="different size"):
+        refined.weights(True, {}, None)
+    assert head.read_bytes() == b"local"
+    assert calls == [str(head)]

@@ -52,6 +52,7 @@ workflow, ComfyUI version and console log. Remove private paths and lyrics first
 - [Example workflows](#example-workflows)
 - [Nodes](#nodes)
   - [ACE Flash Generate Song](#ace-flash-generate-song)
+  - [ACE Flash Save Song](#ace-flash-save-song)
   - [ACE Flash Write Song](#ace-flash-write-song)
   - [ACE Flash Transcribe](#ace-flash-transcribe)
   - [ACE Flash Load MIDI](#ace-flash-load-midi)
@@ -150,6 +151,7 @@ for the corresponding node.
 | 9 | [Try a Flash LoRA](#ace-flash-lora) | Try an adapter | Flash, optional local LoRA |
 | 10 | [Instrumental](#ace-flash-generate-song) | Make an instrumental | Flash |
 | 11 | [Long song](#ace-flash-generate-song) | Bring the chorus back | Flash |
+| 12 | [Save a song](#ace-flash-save-song) | Save the mix, score, lyrics and settings together | Flash |
 
 ## Nodes
 
@@ -199,6 +201,21 @@ Changing the seed keeps the edit. A different caption, lyrics or score mode susp
 independent of the words. Edits synchronize tempo, key and meter with YAML.
 **Options > transpose** shifts the score at render time by up to one octave.
 
+### ACE Flash Save Song
+
+![ACE Flash Save Song with ABC, MIDI, lyrics and JSON export enabled](docs/save.jpg)
+
+In **12 - Save a song**, connect both `audio` and `generation_info` from the same
+Generate Song node. With the default `filename_prefix` the first take goes to
+`output/ACE-Flash/Song_00001.flac`. Each take gets its own number. The four switches
+save an ABC score (`.abc`), MIDI (`.mid`), lyrics (`.txt`) and the original generation
+record (`.json`) beside the FLAC with the same number.
+
+FLAC is always saved. Missing data is skipped. For an unfinished score the MIDI may
+contain only complete groups of bars. Connect `score_abc` or `lyrics` to override the
+corresponding exports without changing the JSON. This export is independent of the
+**Saved songs** library.
+
 ### ACE Flash Write Song
 
 In **2 - Write and sing**, describe the song in `idea`. Wire `caption` and `lyrics` to the
@@ -218,6 +235,12 @@ enter a Hugging Face repository and **Check it** to choose a file. To reuse a Yu
 open **Import JSON** and select a copy of `writers.json`. Review new entries before
 confirming. Conflicts are skipped. ACE keeps its own list in
 `ComfyUI/user/ace_music_flash/writers.json`.
+
+Open **Model list** from the node you want to change. **Use it** sets only that node's
+`model`. It does not start a download. Disconnect a wired `model` input first. Search by
+name, file or folder, filter by availability and star favorites. **Search nested folders**
+includes subfolders. Click **Rescan folders** after moving files. A split GGUF needs all
+its parts. Stars and status labels stay out of saved workflows.
 
 ![Model list with download sizes, an installed GGUF and Import JSON](docs/catalog.jpg)
 
@@ -243,7 +266,7 @@ The `seconds` output normally follows the recording. If the edited score runs lo
 uses its piano roll length plus 10% and two seconds for the ending, up to 600 seconds. Line timings
 stay on the original timeline. Disconnect `seconds -> duration` to set your own length in Generate Song.
 
-![English cover after execution](docs/cover.jpg)
+![Cover with HeadBeats and manually entered lyrics](docs/cover.jpg)
 
 ```text
 [Load Audio] -> [Transcribe] -- score_abc --> [Generate Song]
@@ -261,6 +284,18 @@ one from [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) in
 `ComfyUI/models/MERT2/`. FP32 uses more memory. It can change notes and timing but cannot
 guarantee correct BPM or complete bars. Score edits apply only to the model that produced the
 score.
+
+Two more `score_model` choices use [SheetSage2 Refined](https://huggingface.co/anime-song/SheetSage2-Refined/tree/5e9c494941b8c0bb322d9f17f365a6f886d5e562)
+(about 2.76 GiB, CC BY-NC 4.0). **SheetSage2 Refined + HeadBeats** replaces the
+rhythm grid while keeping Refined's detected note times. The resulting bars and
+quantized score can differ. The GGUF `model` is a separate choice for lyrics.
+
+Both require PyTorch and torchaudio 2.8 or later. HeadBeats also needs `numba>=0.60`.
+For `download=off`, copy `config.json`, `decoder.safetensors`, `bar_features.safetensors`
+and the `sheetsage2/` and `heads/` folders into
+`ComfyUI/models/audio_encoders/sheetsage2_refined/`. Keep the folder structure.
+Only HeadBeats needs `heads/beat-v7u.safetensors`. With `download=auto`, switching
+from Refined to HeadBeats adds just that file.
 
 - Choose **full** for melody and chords or **melody** to omit chords. Change listen to one
   minute at a time for tempo changes. Overlapping windows can introduce irregular bars. The

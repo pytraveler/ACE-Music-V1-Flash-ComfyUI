@@ -8,7 +8,7 @@ import re
 import logging
 
 from . import edits, languages
-from .constants import CATEGORY, DEFAULTS, MAX_SECONDS, MAX_SEED, OPTIONS_TYPE, SCORE_MODELS, WRITER_AUTO
+from .constants import CATEGORY, DEFAULTS, HEADBEATS, MAX_SECONDS, MAX_SEED, OPTIONS_TYPE, REFINED, SCORE_MODELS, WRITER_AUTO
 from .progress import Band, NodeProgress, announce, interrupted, refuse, translate_interrupt
 
 log = logging.getLogger(__name__)
@@ -351,7 +351,8 @@ class Transcribe:
                 "score_model": (list(SCORE_MODELS), {"default": SCORE_MODELS[0], "tooltip":
                     "Use the merged BF16 file (1.29 GiB) or the original SheetSage2 and MERT2 files "
                     "(2.57 GiB) in FP32. FP32 uses more memory and can change notes or tempo. "
-                    "Both are for non-commercial use only."}),
+                    "Refined (2.76 GiB) adds detailed chords. HeadBeats uses an independent beat grid. "
+                    "All score models are for non-commercial use only."}),
             },
             "hidden": {"unique_id": "UNIQUE_ID"},
         }
@@ -431,6 +432,8 @@ class Transcribe:
                 findings.append(("warn", OTHER_TRACK_SCORE))
             written = self._written(heard, mode, unique_id)
             score = written
+            if mode == "full" and heard.get("simplified"):
+                findings.append(("notice", "Simplified {} chord symbols for ABC.".format(heard["simplified"])))
             findings.extend(_beat_findings(track, written, listen))
 
         from .sheetsage import sections
@@ -501,19 +504,24 @@ class Transcribe:
             settings["device"] = devices.validate(settings["device"])
         except (ValueError, RuntimeError) as error:
             refuse(unique_id, str(error))
-        try:
-            path = download.ensure_sheetsage(settings, progress)
-        except (FileNotFoundError, download.DownloadError, ValueError) as error:
-            refuse(unique_id, str(error))
         length, carry = _listening(listen)
+        selection = settings["score_model"]
         try:
-            return runtime.transcribe(path, devices.resolve(settings["device"]), track["samples"],
+            device = devices.resolve(settings["device"])
+            if selection in (REFINED, HEADBEATS):
+                from .sheetsage import refined
+
+                return refined.transcribe(track, recording, settings, device, selection, length, progress, interrupted)
+            path = download.ensure_sheetsage(settings, progress)
+            return runtime.transcribe(path, device, track["samples"],
                                       track["rate"], key=(recording, runtime.stamp(path)),
                                       length=length, carry=carry,
                                       progress=progress, cancelled=interrupted)
         except InterruptedError:
             translate_interrupt()
             raise
+        except (FileNotFoundError, download.DownloadError) as error:
+            refuse(unique_id, str(error))
         except ValueError as error:
             refuse(unique_id, CANNOT_HEAR.format(reason=str(error).rstrip(".")))
         finally:

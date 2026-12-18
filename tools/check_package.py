@@ -15,7 +15,10 @@ def check(root, kind):
         "licenses/Apache-2.0.txt", "ace_music_flash/writers.json", "ace_music_flash/nodes.py",
         "ace_music_flash/backends/bundled/local.py", "ace_music_flash/backends/bundled/qwen35.py",
         "ace_music_flash/backends/kv.py",
-        "ace_music_flash/songs.py", "ace_music_flash/edit_track.py", "web/js/aceflash_track.js", "web/js/aceflash_songs.js",
+        "ace_music_flash/sheetsage/refined.py", "ace_music_flash/vendor/sheetsage2_refined/LICENSE",
+        *(f"ace_music_flash/vendor/sheetsage2_refined/{name}.py" for name in
+          "__init__ bar_tracker beats decoder encoder engine grammar heads model pipeline theory transcribe vocab".split()),
+        "ace_music_flash/save_song.py", "ace_music_flash/songs.py", "ace_music_flash/edit_track.py", "web/js/aceflash_track.js", "web/js/aceflash_songs.js",
         "ace_music_flash/retakes.py", "ace_music_flash/adapters.py", "web/js/aceflash_retakes.js",
         "web/js/aceflash_editlist.js", "ace_music_flash/service.py", "web/js/aceflash_service.js",
         "ace_music_flash/backends/bundled/music_flash_decoder.py", "ace_music_flash/backends/native.py",
@@ -29,7 +32,7 @@ def check(root, kind):
         *(f"ace_music_flash/{name}/{file}.py" for name in ("asr", "whisper", "vocals", "sheetsage")
           for file in ("__init__", "runtime", "model", "network")),
         "web/js/aceflash_writers.js", "web/js/flash_notices.js",
-        "docs/cover.jpg", "docs/vocals.jpg", "docs/track.jpg", "docs/takes.jpg", "docs/songs.jpg", "docs/service.jpg",
+        "docs/save.jpg", "docs/cover.jpg", "docs/vocals.jpg", "docs/track.jpg", "docs/takes.jpg", "docs/songs.jpg", "docs/service.jpg",
         "README.md", "README_RU.md", "README_ZH.md", "CHANGELOG.md", "CHANGELOG_RU.md",
     }
     if kind != "registry":
@@ -42,7 +45,7 @@ def check(root, kind):
             assert not name.endswith((".gguf", ".part", ".safetensors", ".ckpt", ".flac", ".pyc")), name
             assert kind != "registry" or not name.startswith("tests/"), name
     examples = sorted((root / "example_workflows").glob("*.json"))
-    assert len(examples) >= 11
+    assert len(examples) >= 12
     for example in examples:
         assert example.with_suffix(".jpg").is_file()
         graph = json.loads(example.read_text("utf8"))
@@ -69,7 +72,7 @@ def check(root, kind):
         from flash_check.ace_music_flash import paths
 
         paths.user_dir = lambda: folder
-        assert len(module.NODE_CLASS_MAPPINGS) == 15
+        assert len(module.NODE_CLASS_MAPPINGS) == 16
         for node in module.NODE_CLASS_MAPPINGS.values():
             assert node.INPUT_TYPES()["required"]
             assert callable(getattr(node, node.FUNCTION))

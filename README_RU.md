@@ -53,6 +53,7 @@ caption + lyrics
 - [Примеры воркфлоу](#примеры-воркфлоу)
 - [Ноды](#ноды)
   - [ACE Flash Generate Song](#ace-flash-generate-song)
+  - [ACE Flash Save Song](#ace-flash-save-song)
   - [ACE Flash Write Song](#ace-flash-write-song)
   - [ACE Flash Transcribe](#ace-flash-transcribe)
   - [ACE Flash Load MIDI](#ace-flash-load-midi)
@@ -152,6 +153,7 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 | 9 | [Try a Flash LoRA](#ace-flash-lora) | Проверить адаптер | Flash, своя LoRA по желанию |
 | 10 | [Instrumental](#ace-flash-generate-song) | Создать инструментал | Flash |
 | 11 | [Long song](#ace-flash-generate-song) | Повторить припев в длинной песне | Flash |
+| 12 | [Save a song](#ace-flash-save-song) | Сохранить аудио, партитуру, слова и настройки вместе | Flash |
 
 ## Ноды
 
@@ -204,6 +206,21 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 напрямую. При изменении партитуры обновляются темп, тональность и размер в YAML.
 **Options > transpose** сдвигает партитуру при рендере в пределах октавы.
 
+### ACE Flash Save Song
+
+![ACE Flash Save Song с включённым сохранением партитуры ABC, MIDI, текста и JSON](docs/save.jpg)
+
+В примере **12 - Save a song** подключите `audio` и `generation_info` от одной ноды
+Generate Song. При стандартном `filename_prefix` первый дубль попадёт в
+`output/ACE-Flash/Song_00001.flac`. Каждый дубль получает свой номер. Четыре переключателя
+позволяют сохранить рядом партитуру ABC (`.abc`), MIDI (`.mid`), слова (`.txt`) и исходные
+параметры генерации (`.json`) с тем же номером.
+
+Нода всегда сохраняет FLAC и пропускает файлы, для которых нет данных. Если партитура
+обрывается, в MIDI могут попасть только полные группы тактов. Входы `score_abc` и
+`lyrics` позволяют заменить партитуру и слова при экспорте. JSON останется исходным.
+Экспорт работает независимо от библиотеки **Saved songs**.
+
 ### ACE Flash Write Song
 
 В **2 - Write and sing** опишите замысел песни в поле `idea`. Соедините `caption` и `lyrics` с
@@ -223,6 +240,13 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 каталога из YuE2 откройте **Import JSON** и выберите копию `writers.json`. Проверьте новые
 записи до подтверждения. Конфликты пропускаются. Список ACE хранится отдельно в
 `ComfyUI/user/ace_music_flash/writers.json`.
+
+Откройте **Model list** в нужной ноде. **Use it** меняет только её поле `model`.
+Сама кнопка ничего не скачивает. Если к `model` подключён провод, сначала отсоедините
+его. Ищите по имени, файлу или папке, фильтруйте по наличию и отмечайте избранное
+звездой. **Search nested folders** включает поиск во вложенных папках. После переноса
+файлов нажмите **Rescan folders**. Для составного GGUF нужны все части. Звёзды и
+статусы в workflow не записываются.
 
 ![Каталог GGUF с размерами загрузок, установленной моделью и кнопкой Import JSON](docs/catalog.jpg)
 
@@ -250,7 +274,7 @@ Transcribe берёт её длину из пианоролла и добавл�
 Привязка строк остаётся по исходной записи. Чтобы задать своё время, отсоедините провод
 `seconds → duration` и укажите длительность в Generate Song.
 
-![Выполненный граф кавера на английском](docs/cover.jpg)
+![Кавер с HeadBeats и текстом, введённым вручную](docs/cover.jpg)
 
 ```text
 [Load Audio] -> [Transcribe] -- score_abc --> [Generate Song]
@@ -267,6 +291,18 @@ Transcribe берёт её длину из пианоролла и добавл�
 одноимённый файл из [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) в
 `ComfyUI/models/MERT2/`. FP32 требует больше памяти. Ноты и ритм могут измениться, но ошибки
 темпа и неполные такты всё ещё возможны. Правки партитуры привязаны к выбранной модели.
+
+В `score_model` есть ещё два варианта на базе [SheetSage2 Refined](https://huggingface.co/anime-song/SheetSage2-Refined/tree/5e9c494941b8c0bb322d9f17f365a6f886d5e562)
+(около 2,76 ГиБ, CC BY-NC 4.0). **SheetSage2 Refined + HeadBeats** строит свою сетку
+долей и тактов, сохраняя исходные времена нот Refined. После привязки к сетке
+партитуры могут отличаться. Поле `model` по-прежнему выбирает GGUF для работы со словами.
+
+Для обоих вариантов нужны PyTorch и torchaudio версии 2.8 или новее. Для HeadBeats
+также требуется `numba>=0.60`. При `download=off` скопируйте `config.json`,
+`decoder.safetensors`, `bar_features.safetensors` и папки `sheetsage2/` и `heads/` в
+`ComfyUI/models/audio_encoders/sheetsage2_refined/`, сохранив структуру каталогов.
+Файл `heads/beat-v7u.safetensors` нужен только для HeadBeats. При `download=auto`
+переход с Refined на HeadBeats потребует докачать только этот файл.
 
 - В режиме **full** сохраняются мелодия и аккорды, в **melody** аккорды опускаются. Если темп
   меняется, попробуйте режим обработки по минуте в поле `listen`. На стыках окон возможны

@@ -1,0 +1,153 @@
+"""Save a Flash mix and its optional companion files under one output number."""
+
+import json
+import logging
+import os
+from pathlib import Path
+
+from .constants import CATEGORY
+from .generation import check_version
+from .progress import announce
+
+EXTENSIONS = ("flac", "abc", "mid", "txt", "json")
+LOG = logging.getLogger(__name__)
+
+
+def companions(generation_info, score_abc, lyrics, save_abc, save_midi, save_lyrics, save_json):
+    """Prefer wired text over the corresponding fields in the render record."""
+    info = {}
+    if generation_info.strip():
+        info = json.loads(generation_info)
+        check_version(info, "info")
+    score = info.get("score_abc") if score_abc is None else score_abc
+    words = info.get("lyrics") if lyrics is None else lyrics
+    parts, warnings = {}, []
+    if score and score.strip():
+        if save_abc:
+            parts["abc"] = score.encode("utf8")
+        if save_midi:
+            from . import edits, notation
+            from .midi.export import midi_of
+
+            try:
+                clean = edits.read(score).score
+                partial = notation.whole_groups(clean)
+                parts["mid"] = midi_of(partial or clean)
+                if partial:
+                    warnings.append("MIDI contains only complete groups from the unfinished score.")
+            except (ValueError, KeyError, IndexError) as error:
+                warnings.append("Skipped MIDI. " + str(error))
+    elif save_abc or save_midi:
+        warnings.append("No score available for ABC or MIDI. Connect score_abc or generation_info.")
+    if save_lyrics:
+        if words and words.strip():
+            parts["txt"] = words.encode("utf8")
+        elif words is None:
+            warnings.append("Connect lyrics or generation_info to save lyrics.")
+    if save_json:
+        if info:
+            parts["json"] = generation_info.encode("utf8")
+        else:
+            warnings.append("Connect generation_info to save the render settings.")
+    return parts, warnings
+
+
+def write_flac(file, wave, rate, metadata):
+    """Encode the same planar input as Save Audio, including ComfyUI workflow metadata."""
+    import av
+
+    layout = "mono" if wave.shape[0] == 1 else "stereo"
+    with av.open(file, mode="w", format="flac") as container:
+        container.metadata.update(metadata)
+        stream = container.add_stream("flac", rate=rate, layout=layout)
+        frame = av.AudioFrame.from_ndarray(wave.detach().cpu().movedim(0, 1).reshape(1, -1).float().numpy(),
+                                           format="flt", layout=layout)
+        frame.sample_rate = rate
+        frame.pts = 0
+        container.mux(stream.encode(frame))
+        container.mux(stream.encode(None))
+
+
+def write_take(folder, prefix, counter, wave, rate, metadata, parts):
+    """Claim the audio first. Retry collisions and roll back only files created by this call."""
+    while True:
+        stem = f"{prefix}_{counter:05}"
+        counter += 1
+        paths = {ext: folder / (stem + "." + ext) for ext in EXTENSIONS}
+        if any(os.path.lexists(path) for path in paths.values()):
+            continue
+        created = []
+        try:
+            with paths["flac"].open("xb") as file:
+                created.append(paths["flac"])
+                write_flac(file, wave, rate, metadata)
+            for ext, data in parts.items():
+                with paths[ext].open("xb") as file:
+                    created.append(paths[ext])
+                    file.write(data)
+        except BaseException as error:
+            for path in reversed(created):
+                path.unlink(missing_ok=True)
+            if isinstance(error, FileExistsError):
+                continue
+            raise
+        return paths["flac"].name, counter
+
+
+class SaveSong:
+    CATEGORY = CATEGORY
+    FUNCTION = "save"
+    OUTPUT_NODE = True
+    RETURN_TYPES = ()
+    DESCRIPTION = (
+        "Connect audio and generation_info from Generate Song to save a numbered FLAC, score, MIDI, "
+        "lyrics and generation settings together. Optional score_abc and lyrics override the exported text."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        text = ("STRING", {"forceInput": True})
+        return {
+            "required": {
+                "audio": ("AUDIO",),
+                "filename_prefix": ("STRING", {"default": "ACE-Flash/Song"}),
+                "save_abc": ("BOOLEAN", {"default": True}),
+                "save_midi": ("BOOLEAN", {"default": True}),
+                "save_lyrics": ("BOOLEAN", {"default": True}),
+                "save_json": ("BOOLEAN", {"default": True}),
+            },
+            "optional": {"generation_info": text, "score_abc": text, "lyrics": text},
+            "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO", "unique_id": "UNIQUE_ID"},
+        }
+
+    def save(self, audio, filename_prefix, save_abc=True, save_midi=True, save_lyrics=True, save_json=True,
+             generation_info="", score_abc=None, lyrics=None, prompt=None, extra_pnginfo=None, unique_id=None):
+        import folder_paths
+        from comfy.cli_args import args
+
+        wave = audio["waveform"]
+        if wave.ndim != 3 or not wave.shape[0] or wave.shape[1] not in (1, 2) or not wave.shape[2]:
+            raise ValueError("Save Song expects nonempty mono or stereo audio.")
+        parts, warnings = companions(generation_info, score_abc, lyrics, save_abc, save_midi, save_lyrics, save_json)
+        root = Path(folder_paths.get_output_directory()).resolve()
+        name = Path(filename_prefix)
+        if not name.name or name.name == ".." or name.anchor or not (root / name).resolve().is_relative_to(root):
+            raise ValueError("Choose a filename prefix inside the ComfyUI output directory.")
+        folder, prefix, counter, subfolder, _ = folder_paths.get_save_image_path(filename_prefix, str(root))
+        folder = Path(folder).resolve()
+        if not folder.is_relative_to(root):
+            raise ValueError("Choose a folder inside the ComfyUI output directory.")
+        metadata = {}
+        if not args.disable_metadata:
+            if prompt is not None:
+                metadata["prompt"] = json.dumps(prompt)
+            metadata.update({key: json.dumps(value) for key, value in (extra_pnginfo or {}).items()})
+        results = []
+        for index, item in enumerate(wave):
+            stem = prefix.replace("%batch_num%", str(index))
+            filename, counter = write_take(folder, stem, counter, item, audio["sample_rate"], metadata, parts)
+            results.append(dict(filename=filename, subfolder=subfolder, type="output"))
+        for warning in warnings:
+            LOG.warning("ACE Flash Save Song: %s", warning)
+        announce(unique_id, [("warn", message) for message in warnings])
+        return {"ui": {"audio": results}}

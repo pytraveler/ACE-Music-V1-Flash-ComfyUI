@@ -183,7 +183,7 @@ def gguf_roots() -> list:
 
     The list is wider than it looks reasonable because people put GGUFs
     wherever their last node pack told them to. Breadth is cheap here: the
-    search is bounded to GGUF_DEPTH levels, only ``.gguf`` names go any
+    search defaults to GGUF_DEPTH levels, only ``.gguf`` names go any
     further, and a header is read at most once per file.
 
     The Hugging Face cache is swept too, which is where ``huggingface-cli

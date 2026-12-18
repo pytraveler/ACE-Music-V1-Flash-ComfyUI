@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import threading
 
 log = logging.getLogger(__name__)
 PREFIX = "/ace-flash"
@@ -237,6 +238,9 @@ def answer_score_midi(body) -> tuple:
     return {"ok": True, "data": base64.b64encode(data).decode("ascii")}, 200
 
 
+_WRITER_LOCK = threading.RLock()
+
+
 def _model_list(work, *args) -> tuple:
     """``(payload, status)`` for one Model list button: a refusal is read out, a failure logged too.
 
@@ -247,7 +251,8 @@ def _model_list(work, *args) -> tuple:
     from . import catalog
 
     try:
-        return work(*args), 200
+        with _WRITER_LOCK:
+            return work(*args), 200
     except catalog.CatalogWriteError as error:
         return {"ok": False, "error": str(error)}, 200
     except Exception as error:  # noqa: BLE001 - the window shows what went wrong
@@ -496,6 +501,20 @@ def register() -> None:
         if answer is not None:
             return answer
         payload, status = await asyncio.to_thread(_model_list, catalog.import_writers, await body_of(request))
+        return web.json_response(payload, status=status)
+
+    @routes.post(PREFIX + "/writers/configure")
+    async def writers_configure(request):
+        """Star a choice, change search depth, or force a scan."""
+        from . import model_list
+
+        answer = refused(request)
+        if answer is not None:
+            return answer
+        body = await body_of(request)
+        if not isinstance(body, dict):
+            return web.json_response({"ok": False, "error": "Expected a JSON object."}, status=400)
+        payload, status = await asyncio.to_thread(_model_list, model_list.configure, body)
         return web.json_response(payload, status=status)
 
     @routes.post(PREFIX + "/writers/save")

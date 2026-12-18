@@ -1,5 +1,13 @@
 # Changes
 
+## 0.6.0 - 2026-12-18
+
+- **ACE Flash Save Song** saves a FLAC and up to four files with the same number. Connect `audio` and `generation_info` from **Generate Song** and choose which files to keep alongside the audio. The switches control the ABC score, MIDI, lyrics (TXT) and generation settings (JSON). Try **12 - Save a song**.
+- **Transcribe** adds **SheetSage2 Refined** and **SheetSage2 Refined + HeadBeats** to `score_model`. HeadBeats builds a separate beat and bar grid from the same recording while preserving detected note times before quantization. Existing workflows keep their settings. BF16 remains the default.
+- **Model list** in **Write Song** and **Transcribe** now supports favorites, search, availability filters and optional scanning of nested folders. **Use it** selects the GGUF only in the node that opened the list. Selecting a model does not download it. You can resize the window or fill the browser tab. The window remembers its size.
+
+After updating, install the pack's requirements in ComfyUI's Python environment, restart ComfyUI and refresh the browser. Both Refined modes need PyTorch and torchaudio 2.8 or later. HeadBeats also needs `numba>=0.60`. The optional [Refined weights](https://huggingface.co/anime-song/SheetSage2-Refined/tree/5e9c494941b8c0bb322d9f17f365a6f886d5e562) (about 2.76 GiB, CC BY-NC 4.0) download on first use with `download=auto`.
+
 ## 0.5.1 - 2026-12-18
 
 - Fixed [#5](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/5). **Generate Song** could fail before loading the checkpoint with `cannot import name 'KVCacheModel'`. On ComfyUI 0.47.0 the bundled engine now allocates the KV cache directly on the device. Builds with the managed cache API keep using it.

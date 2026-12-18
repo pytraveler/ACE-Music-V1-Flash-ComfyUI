@@ -449,7 +449,7 @@ def fetch_url(url: str, dest: str, size: int = 0, base: int = 0,
 
 
 def fetch(repo_id: str, wanted: dict, title: str, progress=None,
-          revision: str = "main") -> int:
+          revision: str = "main", sizes=None) -> int:
     """Mirror the named files of one repository, skipping what is already whole.
 
     Leave conflicting local files alone. Pin revisions for the auxiliary models.
@@ -460,9 +460,15 @@ def fetch(repo_id: str, wanted: dict, title: str, progress=None,
     if revision == "main":
         revision = AUX_REVISIONS.get(repo_id, revision)
     token = access_token()
-    if progress is not None:
-        progress.text("Listing " + repo_id)
-    items = plan(repo_id, wanted, revision, token)
+    if sizes is None:
+        if progress is not None:
+            progress.text("Listing " + repo_id)
+        items = plan(repo_id, wanted, revision, token)
+    else:
+        items = []
+        for name, dest in wanted.items():
+            _safe_name(name)
+            items.append(Item(name, dest, sizes[name]))
 
     total = sum(item.size for item in items)
     pending = []

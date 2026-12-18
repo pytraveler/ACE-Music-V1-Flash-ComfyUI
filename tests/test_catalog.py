@@ -457,8 +457,11 @@ def test_import_copy_validates_conflicts_and_does_not_visit_files(seeded, tmp_pa
     assert len(preview["skipped"]) == 4
     assert names() == ["Alpha 1B", "Beta 2B"]
     assert not os.path.exists(catalog.live_file())
+    catalog.preferences("entry:alpha 1b", True, search_nested=True)
     catalog.import_writers(dict(source, confirm=preview["ticket"]))
     assert names() == ["Alpha 1B", "Beta 2B", "Third", "Local"]
+    assert catalog.favorites() == {"entry:alpha 1b"}
+    assert catalog.nested()
     assert json.dumps(source) == original
     assert not catalog.import_writers(source)["accepted"]
     with pytest.raises(catalog.CatalogWriteError, match="changed"):

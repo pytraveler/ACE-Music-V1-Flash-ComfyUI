@@ -25,7 +25,7 @@ KEEP_RESULTS = 8
 ROOM_BYTES = 4 * 1024 ** 3
 """Free VRAM wanted before loading: 1.3 GB of weights, a window's activations (1.9 GiB measured) and a margin."""
 
-_LOCK = threading.RLock()
+model_lock = threading.RLock()
 _STATE = {"key": None, "net": None}
 _RESULTS = collections.OrderedDict()
 
@@ -44,7 +44,7 @@ def is_loaded() -> bool:
 
 def unload() -> None:
     """Let go of the network and give its memory back."""
-    with _LOCK:
+    with model_lock:
         net = _STATE["net"]
         _STATE.update(key=None, net=None)
     if net is None:
@@ -110,28 +110,31 @@ def _make_room(device, needed=ROOM_BYTES) -> None:
 
 def acquire(path, device, progress=None):
     """The network for this weights file on this device, loading it when it is not already."""
-    key = (stamp(path), str(device))
-    with _LOCK:
+    from . import model
+
+    name = "SheetSage2 + MERT2 FP32" if isinstance(path, tuple) else "SheetSage2"
+    return acquire_model((stamp(path), str(device)), device, name, progress,
+                         lambda: model.load(path, device), (2 if isinstance(path, tuple) else 1) * ROOM_BYTES)
+
+
+def acquire_model(key, device, name, progress, load, required):
+    """Keep only one reader resident across all transcription modes."""
+    with model_lock:
         if _STATE["key"] == key and _STATE["net"] is not None:
             return _STATE["net"]
         unload()
-        if isinstance(path, tuple):
-            _make_room(device, 2 * ROOM_BYTES)
-        else:
-            _make_room(device)
+        _make_room(device, required)
         if progress is not None:
-            progress.text("Loading SheetSage2", force=True)
-        from . import model
-
-        net = model.load(path, device)
+            progress.text("Loading " + name, force=True)
+        net = load()
         _STATE.update(key=key, net=net)
-        log.info("[ace_music_flash.sheetsage] loaded %s on %s", "SheetSage2 + MERT2 FP32" if isinstance(path, tuple) else os.path.basename(path), device)
+        log.info("[ace_music_flash.sheetsage] loaded %s on %s", name, device)
         return net
 
 
 def remembered(key):
     """A transcription already made for this key, or None."""
-    with _LOCK:
+    with model_lock:
         result = _RESULTS.get(key)
         if result is not None:
             _RESULTS.move_to_end(key)
@@ -139,7 +142,7 @@ def remembered(key):
 
 
 def remember(key, result) -> None:
-    with _LOCK:
+    with model_lock:
         _RESULTS[key] = result
         _RESULTS.move_to_end(key)
         while len(_RESULTS) > KEEP_RESULTS:

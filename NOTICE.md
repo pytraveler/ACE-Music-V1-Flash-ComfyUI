@@ -80,10 +80,19 @@ ACE catalog, source duration, line timings and integration with Flash decoding.
 The Mel-Band RoFormer implementation follows Wang, Lu and Won (2023) and the
 architecture used by [BS-RoFormer](https://github.com/lucidrains/BS-RoFormer).
 
+On 2026-12-18 we adapted the Refined integration and GGUF catalog from
+[YuE2-ComfyUI 0ae6834](https://github.com/pytraveler/YuE2-ComfyUI/commit/0ae6834a0ae05ca784de07c994eedcd64de3f74e)
+for the Flash score choices, cache, writer import and routes.
+The bundled [SheetSage2-Refined 0.5.2](https://github.com/anime-song/SheetSage2-Refined/tree/edb9e7562be134aac92d1eadf5bfe868453d9386)
+inference code is copyright 2026 anime-song
+([MIT](ace_music_flash/vendor/sheetsage2_refined/LICENSE)).
+The YuE2 copy adds cancellation and configurable windows to transcribe.py.
+Its bar_tracker.py uses in-memory Numba compilation because the import path
+differs between standalone Python and ComfyUI. The weights have separate terms.
+
 ### Optional downloads
 
-These public Hugging Face repositories required no access request when checked
-on 2026-12-13. Each link points to the pinned revision used for downloads.
+The table lists the Hugging Face repositories used for auxiliary downloads.
 Sizes are approximate decimal GB including the listed side files. No weights
 are distributed in this package.
 
@@ -91,6 +100,7 @@ are distributed in this package.
 | --- | --- | ---: | --- | --- |
 | [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) + [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) | model.safetensors in each folder | 2.76 | CC BY-NC 4.0 | SheetSage2, MERT2 |
 | [SheetSage2 repack](https://huggingface.co/Comfy-Org/YuE2/tree/2f76ca75e6ee094169de899cc7fc99d6887e2196/audio_encoders) | sheetsage2_bf16.safetensors | 1.39 | [CC BY-NC 4.0](https://huggingface.co/m-a-p/SheetSage2) | audio_encoders |
+| [SheetSage2 Refined](https://huggingface.co/anime-song/SheetSage2-Refined/tree/5e9c494941b8c0bb322d9f17f365a6f886d5e562) | config.json, decoder, bar features, sheetsage2 and heads including optional beat-v7u | 2.96 | CC BY-NC 4.0 | audio_encoders/sheetsage2_refined |
 | [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf/tree/bcd2b5b7f32b480ab5790554cfa8347f246a14f3) | model.safetensors, tokenizer.json, config.json | 4.09 | Apache-2.0 | ace_music_flash/Qwen3-ASR-1.7B |
 | [Whisper](https://huggingface.co/openai/whisper-large-v3-turbo/tree/41f01f3fe87f28c78e2fbf8b568835947dd65ed9) | model.safetensors, tokenizer.json, generation_config.json | 1.62 | MIT | ace_music_flash/whisper-large-v3-turbo |
 | [Qwen3-ForcedAligner](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/tree/c7cbfc2048c462b0d63a45797104fc9db3ad62b7) | model.safetensors, config.json, Qwen3-ASR tokenizer.json if missing | 1.85 | Apache-2.0 | ace_music_flash/Qwen3-ForcedAligner-0.6B |
