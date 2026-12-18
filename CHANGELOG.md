@@ -1,5 +1,12 @@
 # Changes
 
+## 0.7.1 - 2026-12-18
+
+- **ACE Flash Transcribe** now recovers from `CUFFT_INTERNAL_ERROR` when calculating the spectrogram with **SheetSage2 (BF16)** or **SheetSage2 + MERT2 (FP32)**. It retries in smaller blocks on the GPU. If the same error recurs, it calculates only the spectrogram on the CPU and continues on the selected GPU. The CPU retry can take longer and may change some notes in the score.
+- Fixed a tempo estimation error on noisy recordings with no clear beat.
+
+Update the node pack and restart ComfyUI. Existing workflows and models need no changes.
+
 ## 0.7.0 - 2026-12-18
 
 - **ACE Flash Import Audio** brings an existing recording into **Edit Track**. Open **13 - Import audio** to get started. The node stores the original performance and its music codes in **Saved songs**. Flash generates audio only when you render an edit. Connect **Transcribe** directly to use the recording's beat grid.

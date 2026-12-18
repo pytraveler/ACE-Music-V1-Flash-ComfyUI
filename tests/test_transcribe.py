@@ -620,11 +620,13 @@ def test_nothing_is_heard_in_silence_or_in_a_snippet():
     assert beat.heard(*clicks(120.0, 5.0)) is None
 
 
-def test_a_pulse_too_weak_to_trust_says_nothing_about_a_score():
+@pytest.mark.parametrize("seed", [0, 22])
+def test_a_pulse_too_weak_to_trust_says_nothing_about_a_score(seed):
+    """Seed 22 can leave only a negative correlation when the best lag is at the search boundary."""
     torch = pytest.importorskip("torch")
     from ace_music_flash.sheetsage import beat
 
-    noise = torch.randn(22050 * 30) * 0.1
+    noise = torch.randn(22050 * 30, generator=torch.Generator().manual_seed(seed)) * 0.1
     found = beat.heard(noise, 22050)
     assert found is None or found["strength"] < beat.SURE_ENOUGH
     assert beat.disagreement(noise, 22050, 120) is None

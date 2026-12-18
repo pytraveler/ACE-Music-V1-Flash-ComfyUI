@@ -22,16 +22,21 @@ gigabytes where a graph-keeping run needs sixteen.
 
 from __future__ import annotations
 
+import logging
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from . import grammar, vocab
 
+log = logging.getLogger(__name__)
+
 SAMPLE_RATE = 24000
 WINDOW_SAMPLES = int(vocab.WINDOW_SECONDS) * SAMPLE_RATE
 N_FFT = 2048
 HOP = 240
+STFT_BLOCK_FRAMES = 3072
 MELS = 128
 WIDTH = 1024
 HEADS = 16
@@ -89,6 +94,49 @@ def attention_kernels():
         return contextlib.nullcontext()
 
 
+def _spectrum_in_blocks(waveform: torch.Tensor, window: torch.Tensor) -> torch.Tensor:
+    """Pad once so frames on both sides of a block boundary use the original samples.
+
+    A 300-second window has 30001 frames. Keep the same frame order and
+    frequency stride as torch.stft, with only one block of temporary output.
+    """
+    frames = waveform.shape[-1] // HOP + 1
+    padded = F.pad(waveform, (N_FFT // 2, N_FFT // 2), mode="reflect")
+    output = torch.empty((*waveform.shape[:-1], frames, N_FFT // 2 + 1),
+                         dtype=torch.complex64, device=waveform.device)
+    for start in range(0, frames, STFT_BLOCK_FRAMES):
+        stop = min(start + STFT_BLOCK_FRAMES, frames)
+        piece = padded[..., start * HOP:(stop - 1) * HOP + N_FFT]
+        spectrum = torch.stft(piece, N_FFT, hop_length=HOP, win_length=N_FFT, window=window,
+                              center=False, normalized=False, onesided=True, return_complex=True)
+        output[..., start:stop, :].copy_(spectrum.transpose(-1, -2))
+        del spectrum
+    return output.transpose(-1, -2)
+
+
+def _spectrum(waveform: torch.Tensor, window: torch.Tensor) -> torch.Tensor:
+    """After an internal cuFFT error, try smaller GPU transforms before using the CPU for STFT alone."""
+    def transform(samples, taper):
+        return torch.stft(samples, N_FFT, hop_length=HOP, win_length=N_FFT,
+                          window=taper, center=True, pad_mode="reflect",
+                          normalized=False, onesided=True, return_complex=True)
+
+    try:
+        return transform(waveform, window)
+    except RuntimeError as error:
+        if not waveform.is_cuda or "CUFFT_INTERNAL_ERROR" not in str(error):
+            raise
+        log.warning("[ace_music_flash.sheetsage] %s on %s. Retrying STFT in smaller GPU blocks.",
+                    error, waveform.device)
+    try:
+        return _spectrum_in_blocks(waveform, window)
+    except RuntimeError as error:
+        if "CUFFT_INTERNAL_ERROR" not in str(error):
+            raise
+        log.warning("[ace_music_flash.sheetsage] %s in GPU blocks. Retrying only the STFT on CPU.", error)
+    return transform(waveform.cpu().contiguous(), window.cpu()).to(waveform.device)
+
+
 class Frontend(nn.Module):
     """Power log-mel frames, normalised per bin with the statistics stored in the weights."""
 
@@ -100,9 +148,7 @@ class Frontend(nn.Module):
         self.register_buffer("std", torch.ones(MELS), persistent=False)
 
     def forward(self, waveform: torch.Tensor) -> torch.Tensor:
-        spectrum = torch.stft(waveform.float(), N_FFT, hop_length=HOP, win_length=N_FFT,
-                              window=self.window, center=True, pad_mode="reflect",
-                              normalized=False, onesided=True, return_complex=True)
+        spectrum = _spectrum(waveform.float(), self.window)
         power = spectrum.abs().pow(2.0)
         mel = torch.matmul(power.transpose(-1, -2), self.filters)
         mel = 10.0 * torch.log10(torch.clamp(mel, min=1e-10))

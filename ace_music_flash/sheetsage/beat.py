@@ -90,7 +90,7 @@ def heard(waveform, rate: int):
     found = []
     for factor in (1.0, 0.5, 2.0):
         peak = _peak(both, int(round(best * factor)), first, last, per_second)
-        if peak is not None:
+        if peak is not None and peak[1] > 0:
             found.append(peak)
     if not found:
         return None
