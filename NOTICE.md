@@ -6,6 +6,16 @@ Checkpoint presets use [Comfy-Org INT8](https://huggingface.co/Comfy-Org/ACE-Mus
 and the [supermind BF16 conversion](https://huggingface.co/supermind/ACE-Music-V1-Flash-BF16-comfyui/tree/bac6d539d2adf88d6659a4649b078525dc561bb6).
 The helper GGUFs, llama.cpp binaries and music weights are not included.
 
+Replace word uses the [HoppouAI Flash Audio Tokenizer](https://huggingface.co/HoppouAI/ACE-Music-v1-Flash-Audio-Tokenizer)
+and [mcnameface MS2 Latent Encoder](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder).
+Both weight files are separate downloads. ACE Music v1 Flash is licensed under the
+ACE Music v1 Flash Community License Agreement, Copyright (c) 2026 TimeDomain, Inc.
+All Rights Reserved. The pack implements token inference locally. The MS2 encoder
+in ace_music_flash/vendor/ms2.py was adapted on 2026-12-18 from ms2_latent_encoder/model.py
+at revision 5e03a95288047135273a99d13d5a33166d8d32f8 under the
+[Apache License 2.0](licenses/Apache-2.0.txt). The adaptation uses the trunk alone,
+omits the decoder and bass correction, and guards BF16 use on CUDA.
+
 This distribution uses the GNU General Public License v3 (LICENSE).
 The source of the bundled Flash engine is
 [ComfyUI by Comfy-Org and contributors](https://github.com/Comfy-Org/ComfyUI/tree/7ab6aa1b07c516cc8fdd8fad32b1dce1a91c3c99).

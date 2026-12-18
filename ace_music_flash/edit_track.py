@@ -10,8 +10,14 @@ OPS = ("mute", "cut", "fade_in", "fade_out", "gain", "normalize_peak")
 
 
 def parse(raw, key, rate, frames):
+    items, _ = edit_plan(raw, key)
+    return operations_for(items, rate, frames)
+
+
+def edit_plan(raw, key):
+    """Read the edit list and optional saved take chosen in the track window."""
     if raw == "":
-        return []
+        return [], None
     if not isinstance(raw, str) or len(raw) > 65536:
         raise ValueError("Invalid edit list.")
     plan = json.loads(raw)
@@ -20,6 +26,10 @@ def parse(raw, key, rate, frames):
     items = plan.get("items")
     if not isinstance(items, list) or len(items) > 128:
         raise ValueError("Use a list of up to 128 edits.")
+    return items, songs.valid(plan["take"]) if "take" in plan else None
+
+
+def operations_for(items, rate, frames):
     result = []
     for item in items:
         if not isinstance(item, dict) or item.get("op") not in OPS + retakes.OPS:
@@ -93,8 +103,15 @@ def apply(data, rate, operations, bars, words):
         pos = round(t * rate)
         return (pos - sum(max(0, min(pos, b) - a) for a, b in cuts)) / rate
 
-    grid = [[shift(t), label, shift(pickup), number, *extra] for t, label, pickup, number, *extra in bars
-            if not any(a <= round(t * rate) < b for a, b in cuts)]
+    def kept(t):
+        return not any(a <= round(t * rate) < b for a, b in cuts)
+
+    grid = []
+    for t, label, pickup, number, *extra in bars:
+        if kept(t):
+            if len(extra) > 1:
+                extra[1] = [shift(x) for x in extra[1] if kept(x)]
+            grid.append([shift(t), label, shift(pickup), number, *extra])
     text = [[shift(a), shift(b), word] for a, b, word in words if shift(b) > shift(a)]
     return result, (grid, text)
 
@@ -114,19 +131,34 @@ def aligned(meta, samples, options, unique_id, edit=None):
     try:
         folder = download.ensure_aligner(settings, progress)
         tokenizer = download.aligner_tokenizer(folder, settings, progress)
-        times = runtime.word_times(folder, tokenizer, devices.resolve(devices.validate(settings["device"])),
-                                   samples, meta["rate"], text, meta["id"], progress=progress,
-                                   cancelled=interrupted, low_vram=settings["low_vram"])
+        times = runtime.song_times(folder, tokenizer, devices.resolve(devices.validate(settings["device"])),
+                                   samples, meta["rate"], text, meta["id"], progress, interrupted, settings,
+                                   meta["seconds"], meta["info"].get("source_language", ""),
+                                   songs.vocal_spans(meta["info"], meta["seconds"]))
         if edit is not None:
             start, end = phrase_span(meta["info"]["lyrics"], edit["lyrics"], times, meta["seconds"])
             edit.update(start=start, end=end)
         if any(getattr(times, "lost", ())) or any(not 0 <= a < b <= meta["seconds"] for _, a, b in times):
             announce(unique_id, [("warn", "Some word times are uncertain. Check them against the recording.")])
-        return [[max(0, start), min(meta["seconds"], end), word] for word, start, end in times
-                if max(0, start) < min(meta["seconds"], end)]
+        return word_cues(times, meta["seconds"])
     finally:
         if not settings["keep_model_loaded"]:
             runtime.unload_aligner()
+
+
+def word_cues(times, seconds):
+    """Keep the original word indices when the aligner collapses short syllables."""
+    count = len(times)
+    if not count or not any(a < b for _, a, b in times):
+        return []
+    minimum = min(0.04, seconds / (2 * count))
+    cues = []
+    for i, (word, a, b) in enumerate(times):
+        last = seconds - (count - i - 1) * minimum
+        start = min(last - minimum, max(cues[-1][1] if cues else 0, a))
+        end = min(last, max(start + minimum, b))
+        cues.append([start, end, word])
+    return cues
 
 
 def changed_lines(original, replacement):
@@ -135,8 +167,8 @@ def changed_lines(original, replacement):
     old, new = lyric_lines(original), lyric_lines(replacement)
     if len(old) != len(new) or old == new:
         raise ValueError("Change the words while keeping the same number of sung lines.")
-    changed = [i for i, line in enumerate(old) if line != new[i]]
-    return old, new, slice(changed[0], changed[-1] + 1)
+    first, stop, _ = retakes.changed_span(old, new)
+    return old, new, slice(first, stop)
 
 
 def phrase_span(original, replacement, times, seconds):
@@ -164,16 +196,35 @@ def phrase_span(original, replacement, times, seconds):
 def replacement_cues(words, original, edit):
     """Keep measured word times on both sides. Spread the new phrase over the original vocal span."""
     from .asr.align import words_of
+    from .transcribe import lyric_lines
 
     start, end = edit["start"], edit["end"]
     inside = [(a, b) for a, b, _ in words if start <= a < b <= end]
     a, b = (inside[0][0], inside[-1][1]) if inside else (start, end)
-    _, after, span = changed_lines(original, edit["lyrics"])
-    tokens = words_of(" ".join(after[span]))
-    step = (b - a) / len(tokens)
+    before, after = lyric_lines(original), lyric_lines(edit["lyrics"])
+    first, _, stop = retakes.changed_span(before, after)
+    tokens = words_of(" ".join(after[first:stop]))
+    step = (b - a) / max(1, len(tokens))
     return ([w for w in words if w[1] <= start]
             + [[a + i * step, a + (i + 1) * step, token] for i, token in enumerate(tokens)]
             + [w for w in words if w[0] >= end])
+
+
+def import_timing(meta):
+    """Use installed weights once on first opening a vocal import, without fetching files."""
+    from . import discovery, download
+    from .transcribe import lyric_lines
+
+    if meta["origin"] != songs.IMPORT or meta.get("word_clock") or not lyric_lines(meta["info"].get("lyrics", "")):
+        return False
+    folder = discovery.find_aligner()
+    if not folder:
+        return False
+    try:
+        download.aligner_tokenizer(folder, {"download": "off"})
+    except FileNotFoundError:
+        return False
+    return True
 
 
 class EditTrack:
@@ -228,14 +279,25 @@ class EditTrack:
             key = song_key
         if not key:
             raise ValueError("Connect audio or choose a saved song.")
-        meta, data = songs.read(key)
+        items, chosen = edit_plan(edits, key)
+        if chosen:
+            meta = songs.read(key, audio=False)
+        else:
+            meta, data = songs.read(key)
         rate = meta["rate"]
-        operations = parse(edits, key, rate, meta["frames"])
+        operations = operations_for(items, rate, meta["frames"])
+        if chosen:
+            take, data = songs.read(chosen)
+            if (not operations or take["parent"] != key or take["rate"] != rate
+                    or take["operations"] != operations):
+                raise ValueError("This take does not match the song and edits. Press Render and choose a take again.")
+            return self.result(key, chosen, [], data, rate)
         words = meta["words"]
         auto = operations[0] if operations and "start" not in operations[0] else None
-        if align_lyrics or auto:
-            words = aligned(meta, torch.from_numpy(data.copy()), options, unique_id, auto)
-            if align_lyrics:
+        if align_lyrics or auto or import_timing(meta):
+            settings = options if align_lyrics or auto else dict(options or {}, download="off")
+            words = aligned(meta, torch.from_numpy(data.copy()), settings, unique_id, auto)
+            if words and (align_lyrics or meta["origin"] == songs.IMPORT):
                 songs.set_words(key, words)
             meta["words"] = words
         output = key
@@ -245,11 +307,12 @@ class EditTrack:
                 raise ValueError("Use the rendered take as source before editing its new timeline.")
             for sound, info, timeline, report in retakes.render(
                     meta, data, operations[0], takes, options, unique_id, evaluate):
-                if auto:
-                    timeline = (meta["bars"], replacement_cues(words, meta["info"]["lyrics"], auto))
+                item = operations[0]
+                if item["op"] == "words" and "word_start" not in report and (auto or info.get("import_settings")):
+                    timeline = (meta["bars"], replacement_cues(words, meta["info"]["lyrics"], item))
                 if operations[1:]:
                     sound, timeline = apply(sound, rate, operations[1:], *timeline)
-                if sound.shape[1] != info["code_count"] * 1920:
+                if sound.shape[1] != info.get("code_count", 0) * 1920:
                     info.pop("audio_codes", None)
                 info.update(seconds=sound.shape[1] / rate, assessment=report)
                 result = songs.save(sound, rate, info, "Edit Track", key, timeline, operations)
@@ -261,7 +324,14 @@ class EditTrack:
             info = dict(meta["info"], seconds=data.shape[1] / rate)
             if len(data[0]) != meta["frames"]:
                 info.pop("audio_codes", None)
+                info.pop("source_beats", None)
             output = songs.save(data, rate, info, "Edit Track", key, timeline, operations)
+        return self.result(key, output, candidates, data, rate)
+
+    @staticmethod
+    def result(key, output, candidates, data, rate):
+        import torch
+
         wave = torch.from_numpy(data.copy() if not data.flags.writeable else data).unsqueeze(0)
         return {"ui": {"ace_track": [{"source": key, "output": output, "takes": candidates}]},
                 "result": ({"waveform": wave, "sample_rate": rate},)}

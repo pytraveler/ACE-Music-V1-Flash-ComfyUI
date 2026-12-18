@@ -57,6 +57,7 @@ workflow, ComfyUI version and console log. Remove private paths and lyrics first
   - [ACE Flash Transcribe](#ace-flash-transcribe)
   - [ACE Flash Load MIDI](#ace-flash-load-midi)
   - [ACE Flash Vocals Only](#ace-flash-vocals-only)
+  - [ACE Flash Import Audio](#ace-flash-import-audio)
   - [ACE Flash Edit Track](#ace-flash-edit-track)
     - [Saved songs](#saved-songs)
   - [ACE Flash Service](#ace-flash-service)
@@ -152,6 +153,7 @@ for the corresponding node.
 | 10 | [Instrumental](#ace-flash-generate-song) | Make an instrumental | Flash |
 | 11 | [Long song](#ace-flash-generate-song) | Bring the chorus back | Flash |
 | 12 | [Save a song](#ace-flash-save-song) | Save the mix, score, lyrics and settings together | Flash |
+| 13 | [Import audio](#ace-flash-import-audio) | Prepare a recording for Edit Track | Flash + SheetSage2 |
 
 ## Nodes
 
@@ -314,6 +316,26 @@ from Refined to HeadBeats adds just that file.
   line_timings as JSON in seconds. Check lines marked uncertain. This is an estimate on the
   source recording.
 
+#### Review lyrics
+
+Turn on `lyrics_auto_recognition` and run **Transcribe**. The selected GGUF makes an extra
+pass over the lyrics output. If you supplied `lyrics`, it checks your text against the
+recognition. Otherwise it checks the recognised lines. The suggestions stay separate from
+the output. **Review** works with or without Whisper.
+
+![Review lyrics with example words and suggested replacements](docs/review.jpg)
+
+Click **Review** and select a highlighted word. Red, amber and blue indicate high, medium
+and low model confidence that the word is wrong. The model can be mistaken. It suggests
+up to six alternatives per word, best guess first. Keep the original, choose a suggestion
+or type your own wording. Changes appear in green and affect
+only that occurrence. **Apply** saves the lyrics on this node for this recording. Run it
+again to send them downstream and update any line timings. **Cancel** discards the draft.
+
+With a wire on `lyrics`, **Disconnect & Apply** asks before disconnecting it and saving
+your edited copy. The upstream text stays intact. If you change the words in **Edit lyrics**,
+run Transcribe again to refresh the suggestions.
+
 ### ACE Flash Load MIDI
 
 **4 - Sing a MIDI file** connects both outputs of **Load MIDI** to Generate Song. Choose a
@@ -337,13 +359,41 @@ the mix. Connect Options with vocals_only off to Decode Latents to recover it.
 
 ![Vocal separation after execution](docs/vocals.jpg)
 
+### ACE Flash Import Audio
+
+Open **13 - Import audio**. Connect **Load Audio** to **Import Audio**, then connect its
+`audio` output to **Edit Track**. Enter the language and sound in **style** (e.g. `English pop`).
+Connect **Options** to choose the Flash checkpoint and sampling settings for later edits.
+
+- For **Retake**, the recording alone is enough. For bar and note edits, connect
+  **Transcribe** to `score_abc`. The example includes this connection.
+- For vocals, enable `lyrics_auto_recognition` in **Transcribe** or disconnect its lyrics
+  output and type the original lines in **Import Audio** before the first run.
+- To check recognised words first, run **Transcribe** on its own. Open **Review**, make
+  corrections and click **Apply** before running the full workflow for the first time.
+- Click **Run**, then **Edit track**. Import saves the performance and its music codes in
+  **Saved songs** even with `save_song` off. Generation starts only when you render a model edit.
+
+Use one mono or stereo recording of 1 to 600 seconds. The output is 48 kHz stereo with
+silence added at the end if needed to complete a 40 ms frame. The first import may download
+the Flash checkpoint and HoppouAI tokenizer. Model edits may also need the MS2 encoder.
+Repeating an import reuses the codes. If automatic transcription changes, a warning
+appears and the saved score and lyrics stay in place. Manual changes to the lyrics,
+score, style or generation settings stop the import.
+
+Connect **Transcribe** directly to **Import Audio** to use the recording's actual beats.
+Run the whole graph again with the same recording to update an older grid. **Edit Track**
+times the imported lyrics on first use if ForcedAligner is installed. On long recordings,
+an installed Qwen3-ASR helps locate repeated lines. To download a missing aligner, enable
+**align_lyrics** in **Edit Track**.
+
 ### ACE Flash Edit Track
 
 ![Edit Track with Edit track, Saved songs and Reset track before the first render](docs/edit.jpg)
 
 #### The track window
 
-[New words](#new-words) | [Style](#style) | [Saved songs](#saved-songs)
+[Replace word](#replace-word) | [New words](#new-words) | [Style](#style) | [Saved songs](#saved-songs)
 
 1. Add **ACE Flash Edit Track**. In **Saved songs**, search by lyrics, caption, note or seed.
    Expand a song to preview its edits. Double-click a recording to open it and bypass the
@@ -362,6 +412,14 @@ the mix. Connect Options with vocals_only off to Decode Latents to recover it.
 4. Switch between **As it was** and **Last render** to compare. **Reset track** clears the
    edits on this node. In **Saved songs**, hover over a row to play it, add a note or delete a
    take. Deleting the original also removes its edits.
+5. Choose a take and click **Apply & Run** to send that recording through the whole workflow.
+   If prompted, **Turn off & Run** uses the saved original and leaves the audio cable connected.
+   **Keep on & Run** checks the connected audio, which may regenerate upstream. If the song
+   changes, the node rejects edits from the previous recording. **Cancel** returns to the editor.
+   **Close** exits without running anything.
+
+Both run choices trigger all active outputs. Examples **8** and **13** use **Preview Audio**.
+Connect **Save Audio** to the **Edit Track** output to write the edited FLAC.
 
 ![Track editing and selection export](docs/track.jpg)
 
@@ -384,9 +442,29 @@ Run **8 - Edit a song** once. Open **Edit track**. For **New words**, click a ly
 no range selected. For **Notes** and **Style**, select whole bars with **Snap to grid** on,
 **Include pickup** and **Snap to lyrics** off. The edit buttons, **Seed**, **Takes** and a
 second **Render** sit below the waveform. This uses the bundled engine and the original
-checkpoint. It needs a saved full mix with music codes and a plan. Re-render older songs
-first. Imports, cuts and isolated vocals support ordinary audio edits. For service songs use
+checkpoint. Except for **Replace word**, these tools need a saved full mix with music codes
+and a plan. **Import Audio** prepares both for external recordings. A direct **Load Audio**
+connection and cuts support ordinary audio edits and **Replace word**. For service songs use
 **Service**.
+
+##### Replace word
+
+Connect **Load Audio** to **Edit Track**, run it once and open **Edit track**, or open a saved
+recording. Select a whole sung line (0.8 to 15 seconds). Click **Replace word** and enter
+the original and new lines. Change exactly one space-separated word and include a neighbour.
+Use **Style** in this dialog to describe the language and sound, e.g. `Russian ska rock`.
+For better diction, paste nearby lyrics including the exact original line once on its own line.
+
+Choose **Follow score** or **Without score**, then **Add edit** and **Render**. Compare up
+to four takes. Reduce **Lead-in** if the previous word changes. The model hears up to 30 s
+and blends a short region around the word. The output keeps the source length, channels
+and sample rate. Listen for changes to neighbouring sounds. The new take supports further
+word and audio edits. For tracks prepared with **Import Audio**, Flash updates the music codes
+around the replacement so that you can use the new take as a source for **Retake**.
+
+First use can download the HoppouAI tokenizer and MS2 encoder (1.73 GiB combined) to
+`models/audio_encoders`, plus Qwen3 ForcedAligner and optionally SheetSage2.
+Set **download** to **off** for local files only. See [NOTICE](NOTICE.md) for model links.
 
 ##### Retake and Notes
 
@@ -394,6 +472,11 @@ first. Imports, cuts and isolated vocals support ordinary audio edits. For servi
 inside the selection.
 
 ##### New words
+
+For imported songs, change one to four words in one line and leave at least one
+neighbouring word unchanged. Flash preserves the performance around the change.
+This needs a line of 0.8 to 15 seconds and the models used by **Replace word**.
+Other edits re-sing the whole phrase.
 
 Click the line on the right, type the replacement and use either **Render** button.
 Shift-click extends the edit across neighbouring lines. Keep the line count and rhythm. With
@@ -425,9 +508,11 @@ tagged lyrics, with 5 ms fades at joins.
 Compare 1 to 4 takes after **Render**. **Suggested** uses the level difference at joins and
 available measurements. Enable **evaluate** to estimate pitches and words with installed
 SheetSage2 and Qwen3-ASR (up to 30 seconds for speech). No downloads for evaluation. Timing,
-notes, pronunciation and voice removal can vary. Listen before choosing
-**Use take as source**. This bypasses the generator and keeps the selected audio for the next
-run. Start a new model edit on that take.
+notes, pronunciation and voice removal can vary. Switch takes during playback to compare the
+same passage. On the same timeline, the zoom, selection and loop stay in place.
+**Apply & Run** reuses the selected recording, even if another take is **Suggested**.
+**Render** renders the edit list again. To start another model edit on the chosen recording,
+click **Use take as source**.
 
 ![Comparing two local Flash takes](docs/takes.jpg)
 

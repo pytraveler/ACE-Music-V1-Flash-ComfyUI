@@ -145,6 +145,9 @@ def carried(edit, caption, lyrics, score_mode) -> str:
 LYRICS_UI = "aceflash_lyrics"
 """Where 'ACE Flash Transcribe' and 'ACE Flash Load MIDI' hand the lyrics they would output to the browser."""
 
+REVIEW_UI = "aceflash_lyrics_review"
+"""The reviewed output and possible replacements, separate from the recognised lyrics used by Reset."""
+
 TRACK_UI = "aceflash_track"
 """Where 'ACE Flash Transcribe' hands over the mark of the recording it transcribed, and 'ACE Flash Load MIDI' that of its file."""
 

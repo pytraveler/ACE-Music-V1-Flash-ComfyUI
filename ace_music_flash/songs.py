@@ -21,6 +21,7 @@ CACHE_BYTES = 128 * 1024 ** 2
 LOCK = threading.RLock()
 SOUNDS = collections.OrderedDict()
 FORMAT = "ace-flash-song/1"
+IMPORT = "ACE Flash Import Audio"
 
 
 def valid(key):
@@ -91,8 +92,60 @@ def find(data, rate):
     return ""
 
 
+def recorded_grid(sheet, beats, seconds):
+    """Map ABC ticks back onto the detected beats, including pickup padding."""
+    from .sheetsage import abc_rebuild
+    import bisect
+
+    measured = [abc_rebuild.Beat(*row) for row in beats]
+    spans = abc_rebuild.infer_bars(measured)
+    if len(spans) != len(sheet["bars"]):
+        return None
+    points, times, divisions = [], [], []
+    for bar, span in zip(sheet["bars"], spans):
+        if bar["meter"] != f"{span.abc_numerator}/{span.abc_denominator}":
+            return None
+        per_beat = 4 * sheet["per_quarter"] / span.denominator
+        offset = bar["length"] - span.numerator * per_beat if span.pad_before else 0
+        stamps = [beat.time for beat in measured[span.start:span.end] if beat.time < seconds]
+        if not stamps:
+            return None
+        divisions.append(stamps)
+        for i, t in enumerate(stamps):
+            points.append(bar["start"] + offset + i * per_beat)
+            times.append(t)
+    points.append(sheet["total"])
+    times.append(seconds)
+    if any(b <= a for a, b in zip(times, times[1:])):
+        return None
+
+    def clock(tick):
+        i = bisect.bisect_right(points, tick) - 1
+        if i < 0:
+            return 0
+        if i >= len(points) - 1:
+            return seconds
+        fraction = (tick - points[i]) / (points[i + 1] - points[i])
+        return times[i] + fraction * (times[i + 1] - times[i])
+
+    return clock, divisions
+
+
+def vocal_spans(info, seconds):
+    from . import notation
+
+    if not info.get("source_beats") or not info.get("score_abc"):
+        return []
+    sheet = notation.read(info["score_abc"])
+    measured = recorded_grid(sheet, info["source_beats"], seconds)
+    if not measured:
+        return []
+    clock, _ = measured
+    return sorted((clock(n["start"]), clock(n["start"] + n["length"])) for n in sheet["notes"]["Vocal"])
+
+
 def grid_for(info, seconds):
-    """Approximate bar and syllable times from the score. Retain the pickup before a section."""
+    """Use the recording's clock when available. Retain the pickup before a section."""
     from . import grid, notation, underlay
 
     if not info.get("score_abc"):
@@ -100,19 +153,23 @@ def grid_for(info, seconds):
     try:
         sheet = notation.read(info["score_abc"])
         step = 60 / (sheet["bpm"] * sheet["per_quarter"])
+        measured = recorded_grid(sheet, info["source_beats"], seconds) if info.get("source_beats") else None
+        clock, divisions = measured or (lambda tick: tick * step, None)
         bars = []
         for i, (bar, seam) in enumerate(zip(sheet["bars"], grid.seams(sheet))):
-            start = bar["start"] * step
+            start = clock(bar["start"])
             if start >= seconds:
                 break
-            pickup = max(0, start - max(0, seam.pickup) * step)
+            pickup = max(0, clock(bar["start"] - max(0, seam.pickup)))
             beats = int(bar["meter"].split("/")[0])
             bars.append([start, str(bar.get("section") or ""), pickup, i + 1, beats])
+            if divisions:
+                bars[-1].append(divisions[i])
         notes = sorted(sheet["notes"]["Vocal"], key=lambda n: (n["start"], n["pitch"]))
         words = []
         for index, _, text in underlay.lay(sheet, info.get("lyrics", ""))["notes"]:
             n = notes[index]
-            a, b = n["start"] * step, (n["start"] + n["length"]) * step
+            a, b = clock(n["start"]), clock(n["start"] + n["length"])
             if a < seconds:
                 words.append([a, min(seconds, b), text])
         return bars, words
@@ -154,8 +211,52 @@ def check_space(db, extra):
         raise ValueError("Saved songs is full. Remove unwanted takes before saving more.")
 
 
+def reusable(meta, info):
+    """Only a bare Edit Track recording can be promoted to an editable import."""
+    if meta["origin"] == "Imported audio" and not meta["info"]:
+        return False
+    if (meta["origin"] == IMPORT and meta["info"].get("audio_codes")
+            and all(meta["info"].get(k) == info[k] for k in ("caption", "lyrics", "score_abc", "model_name",
+                                                              "weight_stamp", "import_settings"))):
+        return True
+    raise ValueError("This recording is already in Saved songs with different settings. "
+                     "The existing song was kept. Open it in Edit Track or choose another recording.")
+
+
+def existing_import(key, info, automatic=False):
+    """Enrich an existing recording's timeline without changing its saved words or notes."""
+    from . import notation
+
+    with library() as db:
+        row = db.execute("SELECT metadata FROM songs WHERE id=?", (key,)).fetchone()
+        if not row:
+            return None
+        meta = json.loads(row[0])
+        saved = meta["info"]
+        candidate = info
+        if automatic and saved.get("score_abc") and info.get("source_beats"):
+            candidate = dict(info, score_abc=saved["score_abc"], lyrics=saved["lyrics"])
+        if not reusable(meta, candidate):
+            return None
+        if info.get("source_beats") and not saved.get("source_beats"):
+            if recorded_grid(notation.read(saved["score_abc"]), info["source_beats"], meta["seconds"]):
+                saved.update(source_beats=info["source_beats"], source_language=info["source_language"])
+                bars, words = grid_for(saved, meta["seconds"])
+                meta["bars"] = bars
+                if not meta.get("word_clock"):
+                    meta["words"] = words
+                encoded = json.dumps(meta, ensure_ascii=False, allow_nan=False)
+                check_space(db, len(encoded.encode()) - len(row[0].encode()))
+                db.execute("UPDATE songs SET metadata=? WHERE id=?", (encoded, key))
+        return saved
+
+
 def save(data, rate, info, origin, parent="", timeline=None, operations=None):
-    """Keep the rendered audio so playback and edits never need a model or GPU."""
+    """Keep the rendered audio for playback without a model or GPU.
+
+    An identical take made before its source was imported can gain music codes
+    when the same edits on the same parent reproduce it.
+    """
     key = digest(data, rate)
     seconds = data.shape[1] / rate
     bars, words = timeline if timeline is not None else grid_for(info, seconds)
@@ -169,11 +270,15 @@ def save(data, rate, info, origin, parent="", timeline=None, operations=None):
             previous = json.loads(existing[0])
             imported = previous["origin"] == "Imported audio"
             same_run = previous["origin"] == origin and previous["info"].get("lm_seed") == info.get("lm_seed")
-            if (origin in ("Generate Song", "Render Plan", "Decode Latents")
+            promote = origin == IMPORT and not reusable(previous, info)
+            upgrade_take = (origin == "Edit Track" and same_run and previous["parent"] == parent
+                            and previous["operations"] == operations and info.get("import_settings")
+                            and info.get("audio_codes") and not previous["info"].get("audio_codes"))
+            if promote or upgrade_take or (origin in ("Generate Song", "Render Plan", "Decode Latents")
                     and info.get("audio_codes") and not previous["info"].get("audio_codes")
                     and (same_run or (imported and info.get("plan_yaml") and not info.get("vocals_only")))):
                 previous.update(info=info, origin=origin)
-                if imported:
+                if imported or upgrade_take:
                     previous.update(bars=bars, words=words)
                 encoded = json.dumps(previous, ensure_ascii=False, allow_nan=False)
                 check_space(db, len(encoded.encode()) - len(existing[0].encode()))
@@ -302,7 +407,10 @@ def set_words(key, words):
             raise ValueError("Song unavailable.")
         meta = json.loads(row[0])
         meta["words"] = words
-        db.execute("UPDATE songs SET metadata=? WHERE id=?", (json.dumps(meta, allow_nan=False), key))
+        meta["word_clock"] = "aligned"
+        encoded = json.dumps(meta, ensure_ascii=False, allow_nan=False)
+        check_space(db, len(encoded.encode()) - len(row[0].encode()))
+        db.execute("UPDATE songs SET metadata=? WHERE id=?", (encoded, key))
 
 
 def generated(audio, info, origin, parent=""):

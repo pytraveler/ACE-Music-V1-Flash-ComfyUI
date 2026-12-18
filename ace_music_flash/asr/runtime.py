@@ -68,6 +68,7 @@ _ALIGNER = {"key": None, "held": None}
 _RESULTS = collections.OrderedDict()
 _LAYOUTS = collections.OrderedDict()
 _CHOSEN = collections.OrderedDict()
+_REVIEWS = collections.OrderedDict()
 _TIMES = collections.OrderedDict()
 _HEARD = collections.OrderedDict()
 
@@ -283,6 +284,68 @@ def word_times(folder: str, tokenizer_path: str, device, waveform, rate: int, te
     return times
 
 
+def song_times(folder, tokenizer, device, waveform, rate, text, key, progress, cancelled, settings,
+               seconds, language="", notes=()):
+    """Keep long recordings on the source clock even across repeated choruses.
+
+    Short ASR hearings only locate the given words. The aligner still sees
+    the original text, including manual corrections. No extra downloads.
+    """
+    from .. import discovery
+    from ..progress import Band
+    from . import align
+
+    low = settings["low_vram"]
+    speech = discovery.find_asr() if seconds > 40 else None
+    if speech:
+        from . import model
+
+        frames = waveform.shape[-1]
+        edges = [round(t * rate) for t in align.hearing_windows(seconds, notes)]
+        count = len(edges) - 1
+        clips = [((key, a, b, rate), model.mono_16k(waveform[:, a:b], rate))
+                 for a, b in zip(edges, edges[1:])]
+        try:
+            guide = hear(speech, device, clips, guide_language(language), cancelled,
+                         Band(progress, 0, 0.6), low_vram=low)
+        finally:
+            if not settings["keep_model_loaded"] or low:
+                unload()
+        texts = [piece["text"] for piece in guide]
+        tokens = align.words_of(text)
+        matched, _ = align.anchors(tokens, texts)
+        if len(matched) >= max(2, len(tokens) / 3):
+            parts = align.split(" ".join(tokens), texts)
+            if sum(bool(part) for part in parts) > 1:
+                from .aligner import Times
+
+                times, lost = Times(), []
+                for i, part in enumerate(parts):
+                    if not part:
+                        continue
+                    a0, b0 = edges[i] / rate, edges[i + 1] / rate
+                    sung = [(x, y) for x, y in notes if a0 <= x < b0]
+                    start, stop = a0 - 0.8, b0 + 0.8
+                    if sung and sung[-1][1] - sung[0][0] >= 0.12 * len(part.split()):
+                        start = max(a0 - 0.2, sung[0][0] - 0.67)
+                        stop = min(b0 + 0.2, sung[-1][1] + 0.67)
+                    start, stop = max(0, round(start * rate)), min(frames, round(stop * rate))
+                    local = word_times(folder, tokenizer, device, waveform[:, start:stop], rate, part,
+                                       (key, start, stop, rate),
+                                       Band(progress, 0.6 + 0.4 * i / count, 0.6 + 0.4 * (i + 1) / count),
+                                       cancelled, low_vram=low)
+                    for j, (word, a, b) in enumerate(local):
+                        limit = min(b0 + 0.4, stop / rate)
+                        left = min(limit, max(times[-1][2] if times else 0, a0 - 0.4, start / rate + a))
+                        right = min(limit, start / rate + b)
+                        times.append((word, round(left, 4), round(max(left, right), 4)))
+                        lost.append(max(int(left >= right), local.lost[j] if local.lost else 0))
+                times.lost = tuple(lost)
+                return times
+    return word_times(folder, tokenizer, device, waveform, rate, text, key, progress=progress,
+                      cancelled=cancelled, low_vram=low)
+
+
 def hear(folder: str, device, clips, language: str = "", cancelled=None, progress=None,
          low_vram: bool = False) -> list:
     """``[{"language", "text"}]``, one for each ``(name, samples)`` in ``clips``, heard one by one.
@@ -471,4 +534,13 @@ def chosen(key, produce):
     if found is None:
         found = produce()
         _put(_CHOSEN, key, found)
+    return found
+
+
+def reviewed(key, produce):
+    """Keep the raw answer per review prompt. Its word offsets are checked afresh on each run."""
+    found = _get(_REVIEWS, key)
+    if found is None:
+        found = produce()
+        _put(_REVIEWS, key, found)
     return found

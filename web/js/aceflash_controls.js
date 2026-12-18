@@ -153,7 +153,7 @@ const ASKED_STYLE = `
 .aceflash-asked-title { font-size: 14px; font-weight: 600; }
 .aceflash-asked-text { font-size: 13px; line-height: 1.5; white-space: pre-line; overflow: auto;
     color: var(--descrip-text, #bbb); }
-.aceflash-asked-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+.aceflash-asked-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 4px; }
 .aceflash-asked button { font: inherit; font-size: 12px; padding: 5px 14px; border-radius: 6px;
     cursor: pointer; color: var(--input-text, #ddd); background: var(--comfy-input-bg, #2b2b2b);
     border: 1px solid var(--border-color, #4e4e4e); }
@@ -163,7 +163,7 @@ const ASKED_STYLE = `
 `;
 
 export function confirmed(text, { title = "", ok = "OK", cancel = "Cancel",
-                                  danger = false } = {}) {
+                                  danger = false, alternative = "" } = {}) {
     installStyle(ASKED_STYLE_ID, ASKED_STYLE);
     return new Promise((resolve) => {
         let answer = false;
@@ -180,6 +180,14 @@ export function confirmed(text, { title = "", ok = "OK", cancel = "Cancel",
             made.close();
         });
         row.appendChild(no);
+        if (alternative) {
+            const other = element("button", "", alternative);
+            other.addEventListener("click", () => {
+                answer = "alternative";
+                made.close();
+            });
+            row.appendChild(other);
+        }
         row.appendChild(yes);
         made.panel.appendChild(row);
         yes.focus();

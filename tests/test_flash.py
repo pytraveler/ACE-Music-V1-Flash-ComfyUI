@@ -307,7 +307,7 @@ def test_schemas_and_metadata(folder):
     fields = {**spec["required"], **spec["optional"]}
     defaults = {k: v[1]["default"] if len(v) > 1 else v[0][0] for k, v in fields.items()}
     assert defaults == DEFAULTS == nodes.Options().build()[0]
-    assert len(nodes.NODE_CLASS_MAPPINGS) == 16
+    assert len(nodes.NODE_CLASS_MAPPINGS) == 17
     info = dict(format="ace-flash-info/1", lm_seed=0, sampler_seed=2**53-1, steps=15,
                 lyrics="test", caption="cap", model_name="flash", score_abc="abc", plan_yaml=None)
     out = nodes.GenerationInfo().parse(json.dumps(info))

@@ -76,10 +76,10 @@ def heard(node, monkeypatch):
     download notice, which the tests here do not expect.
     """
     from ace_music_flash import llm
-    from ace_music_flash.asr import runtime as asr_runtime
+    from ace_music_flash.asr import review, runtime as asr_runtime
 
     calls = node
-    calls.update(asr=0, llm=[], answer=faithful_answer)
+    calls.update(asr=0, llm=[], answer=faithful_answer, reviews=[], suggest=lambda messages: "[]")
 
     def fake_recognise(folder, device, waveform, rate, timed, key, progress=None, cancelled=None,
                        low_vram=False, language=""):
@@ -94,6 +94,9 @@ def heard(node, monkeypatch):
                 "guides": list(parts)}
 
     def fake_run(path, messages, seed, n_ctx, device, keep_loaded=False, progress=None, settings=None, **sampling):
+        if messages[0]["content"] == review.SYSTEM:
+            calls["reviews"].append((path, seed, messages[1]["content"]))
+            return calls["suggest"](messages)
         calls["llm"].append((path, seed, sampling.get("greedy")))
         return calls["answer"](messages)
 
@@ -102,6 +105,7 @@ def heard(node, monkeypatch):
     monkeypatch.setattr(asr_runtime, "recognise", fake_recognise)
     monkeypatch.setattr(asr_runtime, "unload", lambda: None)
     monkeypatch.setattr(asr_runtime, "_LAYOUTS", asr_runtime.collections.OrderedDict())
+    monkeypatch.setattr(asr_runtime, "_REVIEWS", asr_runtime.collections.OrderedDict())
     monkeypatch.setattr(llm, "catalogue", lambda: [("writer.gguf (2.7 GB)", "writer.gguf")])
     monkeypatch.setattr(llm, "resolve", lambda choice, settings, progress=None: "writer.gguf")
     monkeypatch.setattr(llm, "run", fake_run)
@@ -214,6 +218,7 @@ def test_a_new_seed_lays_the_words_out_again_and_the_same_seed_does_not(heard):
     run(recognition=True, seed=1)
     run(recognition=True, seed=2)
     assert [seed for _path, seed, _greedy in heard["llm"]] == [1, 2]
+    assert [seed for _path, seed, _chat in heard["reviews"]] == [1, 2]
 
 
 def test_a_small_card_hears_the_words_with_the_model_packed_for_it(heard):
@@ -276,6 +281,166 @@ def test_kept_lyrics_still_win_and_the_editor_gets_the_recognised_words(heard):
     out = run(recognition=True, lyrics=edits.attach("[Verse]\nmy words", recording))
     assert out["result"][1] == "[Verse]\nmy words"
     assert "Words of the" in out["ui"][edits.LYRICS_UI][0]
+
+
+def test_review_uses_the_same_model_with_input_and_recognition_but_does_not_edit(heard):
+    heard["suggest"] = lambda _: '[[2,"see","high",["sea","sun"]]]'
+    text = "[Verse]\nWords of the verse\nSail across the see!"
+    for supplied in (text, edits.attach(text, edits.audio_mark(b"recording", 44100))):
+        out = run(recognition=True, lyrics=supplied)
+        assert out["result"][1] == text
+        assert "Sung once more" in out["ui"][edits.LYRICS_UI][0]
+        assert out["ui"][edits.REVIEW_UI] == [dict(
+            text=text, incomplete=False, items=[dict(start=text.index("see"), end=text.index("see") + 3,
+                                                     word="see", confidence="high", choices=["sea", "sun"])])]
+    assert len(heard["reviews"]) == 1
+    path, seed, prompt = heard["reviews"][0]
+    assert path == heard["llm"][0][0] and seed == 1
+    assert "Sail across the see!" in prompt and "Sung once more" in prompt
+    assert "%aceflash-words" not in prompt
+    run(recognition=True, lyrics=text.replace("see", "sea"))
+    assert len(heard["reviews"]) == 2 and len(heard["llm"]) == 1
+
+
+def test_no_review_when_disabled_or_explicitly_blank_and_foreign_edits_are_excluded(heard):
+    mark = edits.audio_mark(b"recording", 44100)
+    for out in (run(lyrics="My own"), run(recognition=True, lyrics=edits.attach("", mark, keep=True)),
+                run(recognition=True, lyrics="[Verse]")):
+        assert edits.REVIEW_UI not in out["ui"]
+    assert not heard["reviews"]
+    out = run(recognition=True, data=b"another", lyrics=edits.attach("foreign", mark))
+    assert "foreign" not in heard["reviews"][0][2]
+    assert out["ui"][edits.REVIEW_UI][0]["text"] == out["result"][1]
+
+
+def test_both_hearings_can_inform_review(mended):
+    run(recognition=True, language="en", second=True)
+    assert "Sung twice more" in mended["reviews"][0][2]
+    assert "Sung once more" in mended["reviews"][0][2]
+
+
+def test_review_failure_is_distinct_from_no_mistakes(heard):
+    def failed(_):
+        raise RuntimeError("model stopped")
+
+    for seed, suggest in enumerate((failed, lambda _: "prose", lambda _: '[[1,"unheard","low",["heard"]]]')):
+        heard["suggest"] = suggest
+        out = run(recognition=True, seed=seed)
+        assert "Sung once more" in out["result"][1]
+        assert out["ui"][edits.REVIEW_UI] == [dict(text=out["result"][1], items=[], incomplete=True)]
+
+
+def test_review_cancellation_releases_the_writer(heard, monkeypatch):
+    from ace_music_flash import llm
+
+    calls = []
+    monkeypatch.setattr(transcribe, "interrupted", lambda: True)
+    monkeypatch.setattr(transcribe, "translate_interrupt", lambda: calls.append("cancel"))
+    monkeypatch.setattr(llm, "unload", lambda: calls.append("unload"))
+    with pytest.raises(InterruptedError):
+        run(recognition=True)
+    assert calls == ["cancel", "unload"]
+    assert not heard["reviews"]
+
+
+def test_review_handles_repeats_tags_unicode_and_bad_options():
+    from ace_music_flash.asr import review
+
+    text = "[Verse]\n\U0001f3b5 I see a light\n[Chorus] I see a light!\nsee see\n\u660e\u5929\u898b"
+    (group, _), = review.pages(text, (), "")
+    rows = [[1, "Verse", "high", ["Hook"]], [1, "a", "unsure", ["the"]], [1, "light", "low", ["[Verse]"]],
+            [2, "see", "medium", ["sea", "SEA", "See", "sing", "say", "saw", "<img>", "a\nb", 9]],
+            [2, "see", "low", ["sun"]], [3, "see", "high", ["sea"]], [2, "ight", "high", ["fight"]],
+            [4, "\u898b", "low", ["\u5929"]], [True, "I", "low", ["you"]]]
+    items = review.suggestions(group, "<think>test</think>\n```json\n" + json.dumps(rows) + "\n```")
+    assert [(text[i["start"]:i["end"]], i["choices"]) for i in items] == [
+        ("see", ["sea", "sing", "say", "saw", "sun"]), ("\u898b", ["\u5929"])]
+    assert items[0]["start"] == text.index("see", text.index("[Chorus]"))
+
+
+def test_review_merges_ranked_alternatives_and_caps_after_filtering():
+    from ace_music_flash.asr import review
+
+    (group, _), = review.pages("Walk in the rane", (), "English")
+    rows = [[1, "rane", "medium", ["Rane", "rain", "Rain", "rein", "reign", ""]],
+            [1, "rane", "low", ["rain", "ray", "rays", "lane", "drain"]]]
+    item, = review.suggestions(group, json.dumps(rows))
+    assert item["choices"] == ["rain", "rein", "reign", "ray", "rays", "lane"]
+    assert item["confidence"] == "medium"
+
+
+def test_review_keeps_offsets_across_pages_and_a_long_unbroken_line():
+    from ace_music_flash.asr import review
+
+    text = "[Chorus]\n" + "lyric " * 920 + "\nlast line"
+    pages = review.pages(text, (), "English")
+    assert len(pages) > 1
+    group, _ = pages[-1]
+    item, = review.suggestions(group, json.dumps([[len(group), "last", "low", ["lost"]]]))
+    assert item["start"] == text.index("last")
+
+
+def test_review_can_offer_a_split_but_not_a_whole_line():
+    from ace_music_flash.asr import review
+
+    (group, _), = review.pages("Comeback to me", (), "")
+    item, = review.suggestions(group, '[[1,"Comeback","medium",["Come back","Add a whole line","[Intro]"]]]')
+    assert item["choices"] == ["Come back"]
+
+
+def test_review_draft_only_changes_the_selected_occurrence_on_apply(tmp_path):
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is needed for the review window regression")
+    js = pathlib.Path(__file__).resolve().parents[1] / "web" / "js"
+    for name in ("aceflash_review.js", "aceflash_roll.js"):
+        shutil.copyfile(js / name, tmp_path / name)
+    (tmp_path / "package.json").write_text('{"type":"module"}', encoding="ascii")
+    (tmp_path / "aceflash_controls.js").write_text("""
+        export const buttons = new Map(), alerts = [];
+        export function element(tag, className, text) {
+            const el = {classList:{add(){}},style:{},children:[],setAttribute(){},focus(){},scrollIntoView(){},
+                append(...kids){this.children.push(...kids)},replaceChildren(...kids){this.children=kids},
+                querySelector(){return null}};
+            if (tag === 'button') buttons.set(text, el);
+            return el;
+        }
+        export const frame = () => ({panel:element(), handle:{}, close(){}});
+        export const installStyle = () => {}, confirmed = () => true, warned = msg => alerts.push(msg);
+        export const widgetNamed = n => n.widget, setWidgetValue = (n,k,v) => {n.widget.value=v};
+    """, encoding="ascii")
+    script = r"""
+        import assert from 'node:assert/strict';
+        import {buttons,alerts} from './aceflash_controls.js';
+        import {openReview,receiveReview,restoreReview} from './aceflash_review.js';
+        const text = '[Verse]\n\ud83c\udfb5 see the light\n[Chorus]\nThe open see!';
+        const node = {widget:{value:''},__aceflashTrack:'a'.repeat(16),__aceflashLyrics:text};
+        const start = Array.from(text).length-4;
+        const items = [{start,end:start+3,word:'see',choices:['sky','seat','street','scene','seas','sea'],confidence:'high'}];
+        const choose = () => {openReview(node, ()=>''); buttons.get('sea').onclick()};
+        receiveReview(node,{aceflash_lyrics_review:[{text,items}]});
+        choose();
+        assert.equal(node.widget.value,'');
+        await buttons.get('Cancel').onclick();
+        assert.equal(node.widget.value,'');
+        choose();
+        await buttons.get('Apply').onclick();
+        assert.equal(node.widget.value,text.slice(0,-4)+'sea!\n%aceflash-words '+'a'.repeat(16));
+        node.__aceflashReview = restoreReview(JSON.parse(JSON.stringify(node.__aceflashReview)));
+        openReview(node, ()=>'');
+        assert.equal(buttons.get('Apply').disabled,true);
+        buttons.get('Keep \u201csee\u201d').onclick();
+        node.widget.value = 'Newer edit';
+        await buttons.get('Apply').onclick();
+        assert.equal(node.widget.value,'Newer edit');
+        assert.equal(alerts.length,1);
+        receiveReview(node,{});
+        assert.equal(node.__aceflashReview,null);
+    """
+    subprocess.run([node, "--input-type=module", "-e", script], cwd=tmp_path, check=True, timeout=20)
 
 
 def test_a_kept_score_is_still_transcribed_for_the_sections_of_the_words(heard):
@@ -835,11 +1000,11 @@ def test_the_layout_after_a_choice_asks_for_the_same_context_so_the_model_is_loa
 
     monkeypatch.setattr(llm, "run", counted)
     run(recognition=True, language="en", second=True)
-    assert len(asked) == 2 and asked[0] == asked[1]
+    assert len(asked) == 3 and len(set(asked)) == 1
     chosen = asked[0]
     asked.clear()
     run(recognition=True, language="en", seed=5)
-    assert len(asked) == 1 and asked[0] < chosen
+    assert len(asked) == 2 and asked[0] == asked[1] < chosen
 
 
 def test_manual_alignment_uses_final_words_and_excludes_tags(node, monkeypatch):

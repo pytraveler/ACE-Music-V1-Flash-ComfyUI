@@ -8,11 +8,23 @@ from . import notation, songs, phrasing
 from .planning import plan_data, validate
 from .constants import DEFAULTS, MAX_SEED
 
-OPS = ("retake", "words", "notes", "style", "continue", "break", "move")
+OPS = ("retake", "words", "notes", "style", "continue", "break", "move", "replace_word")
 RATE = 48000
 FRAME = 1920
 WORD_CONTEXT = 30
 """1.2 seconds of fresh LM context before the edit. Only the requested span is kept."""
+
+
+def changed_span(left, right):
+    """Return the common prefix length and both stops before the common suffix."""
+    start = 0
+    while start < min(len(left), len(right)) and left[start] == right[start]:
+        start += 1
+    old, new = len(left), len(right)
+    while min(old, new) > start and left[old - 1] == right[new - 1]:
+        old -= 1
+        new -= 1
+    return start, old, new
 
 
 def parameters(item):
@@ -23,6 +35,10 @@ def parameters(item):
         if type(seed) is not int or not 0 <= seed <= MAX_SEED:
             raise ValueError("Invalid take seed.")
         out["seed"] = seed
+    if op == "replace_word":
+        from .word_edit import parameters as word_parameters
+
+        return dict(out, **word_parameters(item))
     for field in {"words": ("lyrics",), "notes": ("abc",), "style": ("caption",),
                   "continue": ("lyrics",)}.get(op, ()):
         value = item.get(field, "")
@@ -110,7 +126,9 @@ def move(meta, data, item):
             raise ValueError("Lyrics and score section labels differ. Match them before moving.")
         info["lyrics"] = "\n\n".join(assigned[i] for a, b in spans for i in range(a, b) if i in assigned)
     info["score_abc"] = notation.moved(abc, first, stop, to)
+    info.pop("source_beats", None)
     points = [round(v[0] * RATE) for v in meta["bars"]] + [meta["frames"]]
+    points[0] = 0
     result = np.concatenate([data[:, points[a]:points[b]] for a, b in spans], axis=1)
     seams = [sum(points[b] - points[a] for a, b in spans[:i]) for i in range(1, len(spans))]
     for p in seams:
@@ -125,6 +143,8 @@ def move(meta, data, item):
         left, right = points[a] / RATE, points[b] / RATE
         delta = cursor / RATE - left
         for t, label, pickup, _, *extra in meta["bars"][a:b]:
+            if len(extra) > 1:
+                extra[1] = [x + delta for x in extra[1]]
             bars.append([t + delta, label, max(left, pickup) + delta, len(bars) + 1, *extra])
         words.extend([x + delta, min(y, right) + delta, word] for x, y, word in meta["words"] if left <= x < right)
         cursor += points[b] - points[a]
@@ -279,7 +299,7 @@ def recipe(meta, item, seed, session):
     return request, (codes[:i], length, codes[j:]), a, b
 
 
-def join(source, donor, a, b):
+def join(source, donor, a, b, rate=RATE):
     """Blend inside the replacement only. Measure level mismatch at the unblended joins in dB."""
     import numpy as np
 
@@ -290,7 +310,7 @@ def join(source, donor, a, b):
     out[:, :a] = source[:, :a]
     out[:, a:end] = donor[:, a:end]
     out[:, end:] = source[:, b:]
-    n = min(RATE // 25, (end - a) // 2)
+    n = min(rate // 25, (end - a) // 2)
     if a == b:
         n = min(n, a, source.shape[1] - b if b < source.shape[1] else n)
     fade = np.sin(np.linspace(0, math.pi / 2, n, dtype=np.float32)) ** 2
@@ -310,8 +330,25 @@ def join(source, donor, a, b):
     return out, end, round(sum(gaps) / max(1, len(gaps)), 3)
 
 
+def saved_options(info, item, options):
+    opts = dict(DEFAULTS, **info["render_options"])
+    for k in ("download", "device", "low_vram", "keep_model_loaded"):
+        if k in (options or {}):
+            opts[k] = options[k]
+    if item.get("adapters", "inherit") != "inherit":
+        opts["loras"] = (options or {}).get("loras", []) if item["adapters"] == "options" else []
+    opts.update(save_song=False, backend="bundled", transpose=0, sampler_seed=info["sampler_seed"])
+    return opts
+
+
 def render(meta, data, item, takes, options, unique_id, evaluate):
     from .generation import Session
+
+    if item["op"] == "replace_word":
+        from .word_edit import render as render_word
+
+        yield from render_word(meta, data, item, takes, options, unique_id, evaluate)
+        return
 
     if item["op"] in ("move", "break", "notes", "style") and not meta["info"].get("score_abc"):
         raise ValueError("This operation needs a saved ABC score.")
@@ -321,23 +358,36 @@ def render(meta, data, item, takes, options, unique_id, evaluate):
     codes = info["audio_codes"]
     if len(codes) * FRAME != meta["frames"] or any(type(c) is not int or not 0 <= c < 32768 for c in codes):
         raise ValueError("Invalid saved music codes.")
+    if item["op"] == "words":
+        from . import word_edit
+
+        short = word_edit.phrase(meta, item)
+        if short:
+            yield from word_edit.render(meta, data, short, takes, options, unique_id, evaluate)
+            return
     if item["op"] == "move":
         yield move(meta, data, item)
         return
-    opts = dict(DEFAULTS, **info["render_options"])
-    for k in ("download", "device", "low_vram", "keep_model_loaded"):
-        if k in (options or {}):
-            opts[k] = options[k]
-    if item.get("adapters", "inherit") != "inherit":
-        opts["loras"] = (options or {}).get("loras", []) if item["adapters"] == "options" else []
-    opts.update(save_song=False, backend="bundled", transpose=0, sampler_seed=info["sampler_seed"])
+    opts = saved_options(info, item, options)
     session = Session(opts, unique_id, info["model_name"])
     if session.weight_stamp != info["weight_stamp"]:
         raise ValueError("The original checkpoint changed. Render the source again before editing.")
+    context = {}
+    if info.get("import_settings") and item["op"] in ("words", "retake", "notes"):
+        import torch
+        from . import devices, word_edit
+        from .constants import WORD_ENCODER
+
+        device = torch.device("cpu") if opts["low_vram"] else devices.resolve(devices.validate(opts["device"]))
+        encoder = word_edit.weights(WORD_ENCODER, opts, session.progress)
+        anchor = word_edit.acoustic_context(torch.from_numpy(data.copy()), encoder, device)
+        first = round(item["start"] * RATE) // FRAME
+        stop = math.ceil(round(item["end"] * RATE) / FRAME)
+        context["context"] = (anchor, first, stop)
     for number in range(takes):
         seed = (item["seed"] + number) % (MAX_SEED + 1)
         request, splice, a, b = recipe(meta, item, seed, session)
-        audio, latent, _ = session.render(request, splice=splice)
+        audio, latent, _ = session.render(request, splice=splice, **context)
         if item["op"] == "break":
             from .vocals_only import voice_of
 
@@ -362,8 +412,12 @@ def render(meta, data, item, takes, options, unique_id, evaluate):
             latent["audio_codes"][:first] = codes[:first]
         updated = dict(latent["info"], audio_codes=latent["audio_codes"], weight_stamp=session.weight_stamp,
                        decoder=info["decoder"], sample_rate=rate, seconds=out.shape[1] / rate, vocals_only=False)
+        if info.get("import_settings"):
+            updated["import_settings"] = info["import_settings"]
+            if item["op"] not in ("continue", "break"):
+                updated.update({k: info[k] for k in ("source_language", "source_beats") if k in info})
         grid, words = songs.grid_for(updated, updated["seconds"])
-        if item["op"] == "retake":
+        if item["op"] == "retake" or (info.get("import_settings") and item["op"] in ("notes", "style")):
             grid, words = meta["bars"], meta["words"]
         if item["op"] == "continue" and not request["score_abc"]:
             grid, words = [], meta["words"]

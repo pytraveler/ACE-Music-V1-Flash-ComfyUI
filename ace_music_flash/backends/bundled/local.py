@@ -188,5 +188,5 @@ def sample(model, cond, neg, latent, seed, steps, cfg, sampler="ab3", scheduler=
         model_management.throw_exception_if_processing_interrupted()
         bar.update_absolute(step + 1, total)
     y = comfy.sample.sample_custom(model, noise, cfg, sampler, sigmas, cond, neg, x,
-                                   seed=seed, callback=progress)
+                                     seed=seed, callback=progress, noise_mask=latent.get("noise_mask"))
     return dict(latent, samples=y)

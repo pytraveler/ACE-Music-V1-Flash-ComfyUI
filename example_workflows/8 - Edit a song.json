@@ -291,7 +291,7 @@
       "inputs": [],
       "outputs": [],
       "widgets_values": [
-        "Run once, then open Edit track. Click a lyric line on the right to replace it, or select bars and click Retake below the waveform. Render and compare takes. Use take as source before the next change. Saved songs also works without the generator."
+        "Run once and open Edit track. Click a lyric line or select bars for Retake. Render and compare takes. Choose a take and click Apply & Run, then Turn off & Run to use the saved original. Connect Save Audio to Edit Track to save a FLAC. Use take as source before the next edit."
       ],
       "color": "#432",
       "bgcolor": "#653"

@@ -293,8 +293,9 @@ function drawAlone(node) {
 
 function openPicked(node) {
     if (!nodeSong(node) || audioJoined(node) || node.__aceflashTrackDrawing) return;
-    if (nodeList(node).edits.length) {
-        loadTrack(node, nodeSong(node), nodeSong(node));
+    const plan = nodeList(node);
+    if (plan.edits.length) {
+        loadTrack(node, nodeSong(node), plan.take || nodeSong(node));
         return;
     }
     const shown = node.__aceflashTrackWindow;
@@ -365,6 +366,7 @@ async function loadTrack(node, source, output, takes = []) {
         if (node.__aceflashLoading === token) {
             node.__aceflashLoading = null;
             paintSummary(node);
+            node.__aceflashTrackWindow?.paintButtons();
         }
     }
 }
@@ -446,6 +448,7 @@ class TrackWindow {
         this.drag = null;
         this.view = null;
         this.working = false;
+        this.queueingWorkflow = false;
         this.ownRun = false;
         this.isClosed = false;
         this.width = 0;
@@ -487,8 +490,8 @@ class TrackWindow {
         panel.appendChild(element("h3", "", "Track \u2014 "
             + (this.node.title || "ACE Flash Edit Track")));
         panel.appendChild(element("p", "aceflash-t-sub",
-            "Edits stay on the node. Render runs this node alone and saves the result. "
-            + "Choose As it was to compare with the original."));
+            "Render runs this node alone. Choose As it was to compare. "
+            + "Apply & Run sends the chosen take through the whole workflow."));
 
         const top = element("div", "aceflash-t-bar");
         this.playButton = element("button", "", "Play");
@@ -653,7 +656,12 @@ class TrackWindow {
         const foot = element("div", "aceflash-t-foot");
         foot.appendChild(credit());
         foot.appendChild(element("span", "aceflash-t-grow"));
+        this.applyButton = element("button", "aceflash-t-go", "Apply & Run");
+        this.applyButton.title = "Run the whole workflow once, including Save Audio and all other active outputs.";
+        this.applyButton.addEventListener("click", () => this.applyAndRun());
+        foot.appendChild(this.applyButton);
         const done = element("button", "", "Close");
+        done.title = "Close the editor without running the workflow.";
         done.addEventListener("click", () => this.close());
         foot.appendChild(done);
         panel.appendChild(foot);
@@ -824,13 +832,22 @@ class TrackWindow {
         this.showTake(Boolean(this.payload?.take));
     }
 
-    showTake(edited) {
+    showTake(edited, compare = false) {
+        const next = edited ? this.payload.take : this.payload?.song;
+        const sameTimeline = compare && this.current.seconds === next.seconds
+            && (this.edited === edited || !this.payload.take.operations.some(
+                item => item.op === "cut" || list.STRUCTURAL.includes(item.op)));
+        const playing = compare && this.sound;
+        const at = playing ? (playing.__aceflashWanted ?? playing.currentTime) : this.playhead;
+        const { loop, until, trailing } = this;
+        this.takeRequest = null;
         this.stopSound();
         this.draft = null;
         this.edited = edited;
-        this.current = edited ? this.payload.take : this.payload?.song;
-        this.playhead = 0;
-        this.selection = this.view = this.drag = this.hover = null;
+        this.current = next;
+        this.playhead = compare && at < this.total() ? at : 0;
+        if (!sameTimeline) this.selection = this.view = null;
+        this.drag = this.hover = null;
         this.over = null;
         this.words.hidden = this.split.hidden = !this.current?.lyrics && !this.current?.words.length;
         this.hint.textContent = hint(this.hasScore());
@@ -840,6 +857,10 @@ class TrackWindow {
         this.snapWords.parentElement.hidden = !this.current?.words.length;
         this.paintWords();
         this.refresh();
+        if (playing) {
+            this.playSong(this.playhead, sameTimeline ? until : null, sameTimeline ? loop : null);
+            this.trailing = trailing;
+        }
     }
 
     grid() {
@@ -968,7 +989,17 @@ class TrackWindow {
         }
         let section = 0;
         const sections = this.grid()?.sections || [];
+        const measured = this.current.bars?.some(bar => bar[5]?.length)
+            ? list.timedSections(rows, this.current.grid) : null;
         for (const [index, {line, tag, cues}] of rows.entries()) {
+            if (measured && (tag || !line.trim())) continue;
+            const block = measured?.get(index);
+            if (block) {
+                const title = block.name.charAt(0).toUpperCase() + block.name.slice(1);
+                const heading = element("div", "aceflash-t-tag aceflash-t-writable", "[" + title + "]");
+                heading.onclick = () => this.select(list.selectBars(this.grid(), block.bar, block.bar + block.bars));
+                this.words.appendChild(heading);
+            }
             if (this.draft && index >= this.draft.first && index < this.draft.stop) {
                 if (index === this.draft.first) this.words.append(this.wordBox());
                 continue;
@@ -1023,6 +1054,36 @@ class TrackWindow {
         if (cue && this.sound && this.hover == null) cue.span.scrollIntoView({block:"nearest"});
     }
 
+    async switchTake(candidate) {
+        if (this.working || this.queueingWorkflow) return;
+        const state = this.payload;
+        const token = this.takeRequest = {};
+        this.paintButtons();
+        try {
+            let song = state.take;
+            if (candidate && candidate.id !== song.id) {
+                ({song} = await request("open", candidate.id));
+                song.grid = list.gridFor(song);
+                song.pickupGrid = list.gridFor(song, true);
+            }
+            if (this.sound && this.takeRequest === token && !this.isClosed) {
+                const next = this.sounder(soundUrl(candidate ? song.id : state.song.id));
+                if (next.readyState < 2) await this.waitForSound(next);
+            }
+            if (this.isClosed || this.payload !== state || this.takeRequest !== token || this.working) return;
+            state.take = song;
+            this.showTake(Boolean(candidate), true);
+        } catch (error) {
+            if (!this.isClosed && this.takeRequest === token) this.setStatus(error.message, true);
+        } finally {
+            if (this.takeRequest === token && !this.isClosed) {
+                this.takeRequest = null;
+                this.paintButtons();
+                this.paintTakes();
+            }
+        }
+    }
+
     paintTakes() {
         this.takesRow.replaceChildren();
         if (!this.payload?.take) return;
@@ -1034,29 +1095,9 @@ class TrackWindow {
             const radio = element("input");
             radio.type = "radio";
             radio.checked = edited ? candidate.id === this.current.id : !this.edited;
-            radio.disabled = this.working;
-            radio.onchange = async () => {
-                const playing = Boolean(this.sound);
-                const from = this.playhead;
-                if (edited && candidate.id !== this.payload.take.id) {
-                    const state = this.payload;
-                    const token = this.takeRequest = {};
-                    try {
-                        const {song} = await request("open", candidate.id);
-                        if (this.isClosed || this.payload !== state || this.takeRequest !== token) return;
-                        song.grid = list.gridFor(song);
-                        song.pickupGrid = list.gridFor(song, true);
-                        state.take = song;
-                    } catch (error) {
-                        this.setStatus(error.message, true);
-                        this.paintTakes();
-                        return;
-                    }
-                }
-                this.takeRequest = null;
-                this.showTake(edited);
-                if (playing) this.playSong(from < this.total() ? from : 0);
-            };
+            radio.name = "aceflash-take-" + this.node.id;
+            radio.disabled = this.working || this.queueingWorkflow;
+            radio.onchange = () => this.switchTake(candidate);
             const text = !edited ? "As it was" : candidate.seed == null
                 ? "Last render" : takeLabel(candidate, this.payload.best);
             label.append(radio, element("span","aceflash-t-takename",text),
@@ -1065,9 +1106,10 @@ class TrackWindow {
         }
         if (!this.edited) return;
         const use = element("button", "aceflash-t-small", "Use take as source");
-        use.disabled = this.working;
+        use.disabled = this.working || this.queueingWorkflow;
         use.title = "Send this take to the audio output on the next run. Keep the original in Saved songs.";
         use.onclick = () => {
+            if (this.takeRequest) return;
             const {edits} = nodeList(this.node);
             const done = this.current.operations;
             if (!sameEdits(edits.slice(0, done.length), done)) {
@@ -1184,7 +1226,9 @@ class TrackWindow {
             ? list.describeSelection(this.selection, !this.snap.checked || !this.hasScore()) : "Nothing selected";
         const {edits, error} = nodeList(this.node);
         const waiting = !sameEdits(edits, this.payload?.take?.operations || []);
-        this.renderButton.disabled = this.working || (!nodeSong(this.node) && !audioJoined(this.node));
+        this.renderButton.disabled = this.working || this.queueingWorkflow || !!this.takeRequest
+            || (!nodeSong(this.node) && !audioJoined(this.node));
+        this.applyButton.disabled = this.renderButton.disabled || !!error || !!this.node.__aceflashLoading;
         this.renderButton.classList.toggle("aceflash-t-wait", waiting);
         this.undoButton.disabled = this.working || !edits.length;
         this.cutButton.disabled = this.audioButton.disabled = !this.selection || this.working || !!error;
@@ -1192,11 +1236,14 @@ class TrackWindow {
         this.cutButton.disabled ||= changedGrid;
         this.audioButton.disabled ||= changedGrid;
         const whole = Number.isInteger(this.selection?.first) && !this.pickup.checked && this.current?.score_abc;
-        const reason = !this.current?.local_edit ? "Requires a local full mix with music codes and a plan."
+        const reason = !this.current ? "Open a song first."
             : this.edited ? "Use take as source before editing it."
             : edits.length ? "Render or remove pending edits first." : "";
         for (const [op, {button, hint}] of this.actions) {
+            const length = this.selection?.to - this.selection?.from;
             const why = reason || (this.draft && op !== "words" ? "Finish editing words first."
+                : op === "replace_word" ? (length >= 0.8 && length <= 15 ? "" : "Select one sung line (0.8 to 15 s).")
+                : !this.current.local_edit ? "Requires a local full mix with music codes and a plan."
                 : op === "words" ? (this.current?.lyrics?.trim() ? "" : "No lyrics saved.")
                 : op === "continue" ? ""
                 : op === "retake" ? (this.selection ? "" : "Select audio first.")
@@ -1683,6 +1730,21 @@ class TrackWindow {
         return made ? Math.max(0, made[0] - RUN_UP_SECONDS) : 0;
     }
 
+    waitForSound(sound) {
+        return new Promise((resolve, reject) => {
+            const done = () => {
+                clearTimeout(timer);
+                sound.removeEventListener("loadeddata", done);
+                sound.removeEventListener("error", done);
+                if (sound.error) reject(Error("Could not load this take."));
+                else resolve();
+            };
+            const timer = setTimeout(done, STUCK_MS);
+            sound.addEventListener("loadeddata", done);
+            sound.addEventListener("error", done);
+        });
+    }
+
     sounder(url) {
         const had = this.players.get(url);
         if (had) return had;
@@ -1952,15 +2014,87 @@ class TrackWindow {
         requestAnimationFrame(step);
     }
 
+    async applyAndRun() {
+        if (this.working || this.queueingWorkflow || this.isClosed || this.takeRequest
+            || this.node.__aceflashLoading) return;
+        if (this.draft) {
+            this.setStatus("Add the new words to the list or cancel the change first.", true);
+            return;
+        }
+        const node = this.node;
+        const original = nodeSong(node);
+        const previous = nodeText(node);
+        const { song, edits, error } = nodeList(node);
+        if (error || (!original && !audioJoined(node))) {
+            this.setStatus(error || NOT_DRAWN, true);
+            return;
+        }
+        const take = this.payload?.take;
+        if (take && !sameEdits(edits, take.operations)) {
+            this.setStatus("Render the updated list before choosing a take.", true);
+            return;
+        }
+        if (take && !this.edited) {
+            this.setStatus("Choose a take or undo the last edit first.", true);
+            return;
+        }
+        if (edits.length && song !== original) {
+            this.setStatus("Open the original song for these edits first.", true);
+            return;
+        }
+        const plan = take ? list.writeEdits(edits, song, take.id) : previous;
+        this.queueingWorkflow = true;
+        this.paintButtons();
+        this.paintTakes();
+        let switched = false;
+        let queued = false;
+        try {
+            if (original && audioJoined(node)) {
+                const choice = await confirmed(
+                    "A new seed or an empty cache can change the input song. "
+                    + "Turn off audio to use the saved original and keep the cable connected.\n\n"
+                    + "Both choices run the whole workflow, including all active outputs.",
+                    { title: "Turn off audio before running?", ok: "Turn off & Run",
+                      alternative: "Keep on & Run" });
+                if (!choice || this.isClosed || this.working) return;
+                if (original !== nodeSong(node) || previous !== nodeText(node) || take !== this.payload?.take) {
+                    this.setStatus("The track changed. Check it before running.", true);
+                    return;
+                }
+                if (choice === true && audioOn(node)) {
+                    switched = true;
+                    toggleAudio(node);
+                }
+            }
+            setWidgetValue(node, EDITS, plan);
+            queued = await app.queuePrompt(0, 1) !== false;
+            if (!this.isClosed) {
+                if (queued) this.close();
+                else this.setStatus("Check the ComfyUI queue and any workflow errors.", true);
+            }
+        } catch (error) {
+            if (!this.isClosed) this.setStatus("Could not run the workflow: " + (error?.message || error), true);
+        } finally {
+            if (!queued && nodeSong(node) === original) {
+                if (nodeText(node) === plan) setWidgetValue(node, EDITS, previous);
+                if (switched && !audioOn(node)) toggleAudio(node);
+            }
+            this.queueingWorkflow = false;
+            if (!this.isClosed) this.refresh();
+        }
+    }
+
     async render() {
-        if (this.working) return;
+        if (this.working || this.queueingWorkflow || this.takeRequest) return;
         if (!this.seed.reportValidity() || !this.takes.reportValidity()) return;
         if (this.draft && !this.addWords()) return;
-        const first = nodeList(this.node).edits[0];
+        const { edits, take } = nodeList(this.node);
+        const first = edits[0];
         if (first?.op === "words" && first.end - first.start < 0.8) {
             this.setStatus("This edit is too short. Remove it, then click the original lyric line to try again.", true);
             return;
         }
+        if (take) writeList(this.node, edits);
         this.stopSound();
         this.promptId = null;
         this.others = new Set();
@@ -2089,7 +2223,7 @@ const STYLE = `
 .aceflash-t-hint { font-size: 11px; line-height: 1.45; color: var(--descrip-text, #888);
     margin: 4px 0 0; }
 .aceflash-t-foot { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
-.aceflash-t-foot button { font-size: 13px; padding: 6px 14px; }
+.aceflash-track .aceflash-t-foot > button { margin: 0; font-size: 13px; padding: 6px 14px; }
 .aceflash-t-summary { width: 100%; height: 100%; box-sizing: border-box; overflow: hidden;
     padding: 5px 8px; border-radius: 6px; cursor: pointer; font-family: system-ui, sans-serif;
     font-size: 11px; line-height: 16px; color: var(--input-text, #ddd);
@@ -2181,7 +2315,11 @@ app.registerExtension({
             if (drawn?.source && drawn.output) {
                 setWidgetValue(this, SONG, drawn.source);
                 this.__aceflashSongSaid = "";
-                loadTrack(this, drawn.source, drawn.output, drawn.takes);
+                const cached = this.__aceflashTrackDrawn;
+                if (cached?.was !== drawn.source || cached.take?.id !== drawn.output
+                    || nodeList(this).take !== drawn.output) {
+                    loadTrack(this, drawn.source, drawn.output, drawn.takes);
+                }
             }
             return result;
         };

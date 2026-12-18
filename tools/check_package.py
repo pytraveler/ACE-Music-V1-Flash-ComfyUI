@@ -20,6 +20,8 @@ def check(root, kind):
           "__init__ bar_tracker beats decoder encoder engine grammar heads model pipeline theory transcribe vocab".split()),
         "ace_music_flash/save_song.py", "ace_music_flash/songs.py", "ace_music_flash/edit_track.py", "web/js/aceflash_track.js", "web/js/aceflash_songs.js",
         "ace_music_flash/retakes.py", "ace_music_flash/adapters.py", "web/js/aceflash_retakes.js",
+        "ace_music_flash/word_edit.py", "ace_music_flash/word_tokens.py", "ace_music_flash/vendor/ms2.py",
+        "ace_music_flash/import_audio.py", "example_workflows/13 - Import audio.json",
         "web/js/aceflash_editlist.js", "ace_music_flash/service.py", "web/js/aceflash_service.js",
         "ace_music_flash/backends/bundled/music_flash_decoder.py", "ace_music_flash/backends/native.py",
         "locales/ru/nodeDefs.json", "web/js/aceflash_plan.js", "web/js/aceflash_controls.js",
@@ -28,6 +30,7 @@ def check(root, kind):
         *(f"web/js/piano/{pitch}.ogg" for pitch in range(21, 109, 3)),
         *(f"web/js/aceflash_{name}.js" for name in "editor styles sheet score roll piano midi sounds".split()),
         "ace_music_flash/transcribe.py", "ace_music_flash/vocals_only.py", "ace_music_flash/asr/aligner.py",
+        "ace_music_flash/asr/review.py", "web/js/aceflash_review.js", "docs/review.jpg",
         "ace_music_flash/discovery.py", "ace_music_flash/quantized.py", "ace_music_flash/languages.py",
         *(f"ace_music_flash/{name}/{file}.py" for name in ("asr", "whisper", "vocals", "sheetsage")
           for file in ("__init__", "runtime", "model", "network")),
@@ -45,14 +48,14 @@ def check(root, kind):
             assert not name.endswith((".gguf", ".part", ".safetensors", ".ckpt", ".flac", ".pyc")), name
             assert kind != "registry" or not name.startswith("tests/"), name
     examples = sorted((root / "example_workflows").glob("*.json"))
-    assert len(examples) >= 12
+    assert len(examples) >= 13
     for example in examples:
         assert example.with_suffix(".jpg").is_file()
         graph = json.loads(example.read_text("utf8"))
         for node in graph["nodes"]:
             if node["type"] == "LoadAudio":
                 assert not node["widgets_values"][0]
-            assert not set(node["properties"]) & {"aceflash_source", "ace_flash_result"}
+            assert not set(node["properties"]) & {"aceflash_source", "ace_flash_result", "aceflash_lyrics_review"}, example
         ids = {node["id"] for node in graph["nodes"]}
         assert all(link[1] in ids and link[3] in ids for link in graph["links"])
         nodes = {node["id"]: node for node in graph["nodes"]}
@@ -72,7 +75,7 @@ def check(root, kind):
         from flash_check.ace_music_flash import paths
 
         paths.user_dir = lambda: folder
-        assert len(module.NODE_CLASS_MAPPINGS) == 16
+        assert len(module.NODE_CLASS_MAPPINGS) == 17
         for node in module.NODE_CLASS_MAPPINGS.values():
             assert node.INPUT_TYPES()["required"]
             assert callable(getattr(node, node.FUNCTION))

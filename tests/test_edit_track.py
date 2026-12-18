@@ -35,6 +35,33 @@ def test_lazy_edit_contract():
     assert node.OUTPUT_NODE and node.RETURN_TYPES == ("AUDIO",)
 
 
+@pytest.mark.parametrize("connected", [False, True])
+def test_apply_saved_take_skips_inference_and_checks_source_and_edits(audio, monkeypatch, connected):
+    import torch
+
+    data, rate = songs.samples(audio)
+    key = songs.save(data, rate, {}, "Imported audio")
+    other = songs.save(-data, rate, {}, "Imported audio")
+    items = [dict(op="retake", start=0.25, end=1.5, seed=7)]
+    first, second = [songs.save(data * scale, rate, {}, "Edit Track", key, operations=items)
+                     for scale in (0.25, 0.5)]
+    node = edit_track.EditTrack()
+    monkeypatch.setattr(edit_track.retakes, "render", lambda *args: pytest.fail("rendered a saved take"))
+    monkeypatch.setattr(edit_track, "aligned", lambda *args: pytest.fail("aligned an existing take"))
+    for selected, scale in [(second, 0.5), (first, 0.25)]:
+        plan = dict(song=key, items=items, take=selected)
+        out = node.edit(audio=audio, use_audio=connected, song_key=key,
+                        align_lyrics=True, takes=2, edits=json.dumps(plan))
+        assert out["ui"]["ace_track"][0]["output"] == selected
+        assert torch.equal(out["result"][0]["waveform"], audio["waveform"] * scale)
+    for change in (dict(song=other), dict(items=[dict(items[0], seed=9)]), dict(items=[]),
+                   dict(take="../bad"), dict(take="a" * 64)):
+        with pytest.raises(ValueError):
+            node.edit(song_key=change.get("song", key), edits=json.dumps({**plan, **change}))
+    with pytest.raises(ValueError, match="different song"):
+        node.edit(audio=dict(audio, waveform=-audio["waveform"]), edits=json.dumps(plan))
+
+
 def test_save_edit_reopen_and_switch_back(audio):
     import torch
 
@@ -166,6 +193,84 @@ def test_only_ace_decoder_and_128_channel_latents(audio):
     with pytest.raises(ValueError, match="latent"):
         songs.generated(audio, dict(decoder="flash-48k-v1", latent_shape=[1, 64, 50], code_count=50), "render")
     assert not songs.listing()
+
+
+def test_track_compare_and_apply(tmp_path):
+    """Exercise the actual window methods with browser events and ComfyUI queue calls stubbed."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is needed for the track window regression")
+    js = Path(__file__).resolve().parents[1] / "web" / "js"
+    work = tmp_path / "web" / "js"
+    work.mkdir(parents=True)
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (tmp_path / "package.json").write_text('{"type":"module"}', encoding="ascii")
+    (scripts / "app.js").write_text("export const app = {registerExtension(){}};", encoding="ascii")
+    (scripts / "api.js").write_text("export const api = {};", encoding="ascii")
+    for name in ("aceflash_editlist.js", "aceflash_roll.js", "aceflash_songs.js", "aceflash_controls.js"):
+        shutil.copyfile(js / name, work / name)
+    (work / "aceflash_retakes.js").write_text(
+        "export const MODES=[], localEdit=null, takeLabel=null;", encoding="ascii")
+    source = (js / "aceflash_track.js").read_text(encoding="ascii")
+    (work / "track.js").write_text(source.replace("buttonRow, confirmed,", "buttonRow,")
+                                   + "\nexport {TrackWindow};", encoding="ascii")
+    script = """
+        import assert from 'node:assert/strict';
+        import {app} from '../../scripts/app.js';
+        import {TrackWindow} from './track.js';
+        const ops = [{op:'retake', start:4, end:7, seed:7}];
+        const plan = JSON.stringify({song:'original',items:ops});
+        const widgets = [{name:'song_key',value:'original'}, {name:'use_audio',value:true},
+                         {name:'edits',value:plan}];
+        const node = {widgets, inputs:[{name:'audio',link:1}]};
+        const song = {id:'original',seconds:20,words:[],bars:[]};
+        const take = {...song,id:'second',operations:ops};
+        const section = {from:4,to:7};
+        const t = Object.assign(Object.create(TrackWindow.prototype), {
+            node, payload:{song,take}, current:song, view:{from:3,span:9},
+            selection:section, loop:section, until:7, sound:{currentTime:5.5},
+            split:{}, words:{}, hint:{}, pickup:{parentElement:{}}, snapLabel:{}, snapWords:{parentElement:{}},
+            timer:null, paintWords(){}, paintButtons(){}, paintTakes(){}, refresh(){},
+            showAudioTools(){}, setStatus(){}, close(){this.isClosed=true},
+            playSong(...args){this.resumed=args}
+        });
+        t.showTake(true,true);
+        assert.deepEqual(t.resumed,[5.5,7,section]);
+        assert.equal(t.selection,section);
+        assert.equal(t.view.from,3);
+        let questions=0, choice=false;
+        globalThis.confirmed = async (_,options)=>{questions++;assert.ok(options.alternative);return choice};
+        const calls=[];
+        app.graph={links:{1:{origin_id:5}}, getNodeById:()=>({})};
+        const queue=async (...args)=>calls.push([args,widgets[1].value,JSON.parse(widgets[2].value).take]);
+        app.queuePrompt=queue;
+        for(const field of ['working','draft','takeRequest','isClosed']){
+            t[field]=true; await t.applyAndRun(); t[field]=false;
+        }
+        t.edited=false; await t.applyAndRun(); t.edited=true;
+        widgets[2].value=plan.replace('"seed":7','"seed":8');
+        await t.applyAndRun(); widgets[2].value=plan;
+        assert.equal(questions,0);
+        await Promise.all([t.applyAndRun(),t.applyAndRun()]);
+        assert.equal(questions,1);
+        assert.equal(calls.length,0);
+        choice=true;
+        for(const failure of [async()=>false,async()=>{throw Error('offline')}]){
+            app.queuePrompt=failure; await t.applyAndRun();
+            assert.ok(widgets[1].value && !t.isClosed && !t.queueingWorkflow);
+            assert.equal(widgets[2].value,plan);
+        }
+        app.queuePrompt=queue;
+        for(choice of ['alternative',true,true]){
+            t.isClosed=false;await Promise.all([t.applyAndRun(),t.applyAndRun()]);
+            assert.ok(t.isClosed && !t.queueingWorkflow);
+            assert.equal(node.inputs[0].link,1);
+        }
+        assert.equal(questions,5);
+        assert.deepEqual(calls,[[[0,1],true,'second'],[[0,1],false,'second'],[[0,1],false,'second']]);
+    """
+    subprocess.run([node, "--input-type=module", "-e", script], cwd=work, check=True, timeout=20)
 
 
 def test_switch_to_cut_take_rebases_pending_edits(tmp_path):

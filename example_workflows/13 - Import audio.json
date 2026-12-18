@@ -1,0 +1,868 @@
+{
+  "id": "5a9c4756-d64f-5699-82ee-2bb4779b91fb",
+  "revision": 0,
+  "last_node_id": 7,
+  "last_link_id": 9,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadAudio",
+      "pos": [
+        45,
+        95
+      ],
+      "size": [
+        355,
+        230
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadAudio"
+      },
+      "inputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "COMBO",
+          "widget": {
+            "name": "audio"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "audioUI",
+          "name": "audioUI",
+          "type": "AUDIO_UI",
+          "widget": {
+            "name": "audioUI"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "AUDIO",
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            1,
+            2
+          ]
+        }
+      ],
+      "widgets_values": [
+        "",
+        ""
+      ]
+    },
+    {
+      "id": 2,
+      "type": "AceFlashOptions",
+      "pos": [
+        45,
+        400
+      ],
+      "size": [
+        355,
+        855
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "AceFlashOptions"
+      },
+      "inputs": [
+        {
+          "localized_name": "checkpoint",
+          "name": "checkpoint",
+          "type": "COMBO",
+          "widget": {
+            "name": "checkpoint"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "backend",
+          "name": "backend",
+          "type": "COMBO",
+          "widget": {
+            "name": "backend"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "score_mode",
+          "name": "score_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "score_mode"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "steps",
+          "name": "steps",
+          "type": "INT",
+          "widget": {
+            "name": "steps"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "cfg",
+          "name": "cfg",
+          "type": "FLOAT",
+          "widget": {
+            "name": "cfg"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "sampler_seed",
+          "name": "sampler_seed",
+          "type": "INT",
+          "widget": {
+            "name": "sampler_seed"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "download",
+          "name": "download",
+          "type": "COMBO",
+          "widget": {
+            "name": "download"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "loop_depth",
+          "name": "loop_depth",
+          "type": "INT",
+          "widget": {
+            "name": "loop_depth"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "max_abc_tokens",
+          "name": "max_abc_tokens",
+          "type": "INT",
+          "widget": {
+            "name": "max_abc_tokens"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "sampler",
+          "name": "sampler",
+          "type": "COMBO",
+          "widget": {
+            "name": "sampler"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "scheduler",
+          "name": "scheduler",
+          "type": "COMBO",
+          "widget": {
+            "name": "scheduler"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "plan_temperature",
+          "name": "plan_temperature",
+          "type": "FLOAT",
+          "widget": {
+            "name": "plan_temperature"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "plan_top_k",
+          "name": "plan_top_k",
+          "type": "INT",
+          "widget": {
+            "name": "plan_top_k"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "plan_top_p",
+          "name": "plan_top_p",
+          "type": "FLOAT",
+          "widget": {
+            "name": "plan_top_p"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "plan_repetition_penalty",
+          "name": "plan_repetition_penalty",
+          "type": "FLOAT",
+          "widget": {
+            "name": "plan_repetition_penalty"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "plan_penalty_window",
+          "name": "plan_penalty_window",
+          "type": "INT",
+          "widget": {
+            "name": "plan_penalty_window"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "abc_temperature",
+          "name": "abc_temperature",
+          "type": "FLOAT",
+          "widget": {
+            "name": "abc_temperature"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "abc_top_k",
+          "name": "abc_top_k",
+          "type": "INT",
+          "widget": {
+            "name": "abc_top_k"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "abc_top_p",
+          "name": "abc_top_p",
+          "type": "FLOAT",
+          "widget": {
+            "name": "abc_top_p"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "abc_repetition_penalty",
+          "name": "abc_repetition_penalty",
+          "type": "FLOAT",
+          "widget": {
+            "name": "abc_repetition_penalty"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "abc_penalty_window",
+          "name": "abc_penalty_window",
+          "type": "INT",
+          "widget": {
+            "name": "abc_penalty_window"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "music_temperature",
+          "name": "music_temperature",
+          "type": "FLOAT",
+          "widget": {
+            "name": "music_temperature"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "music_top_k",
+          "name": "music_top_k",
+          "type": "INT",
+          "widget": {
+            "name": "music_top_k"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "music_top_p",
+          "name": "music_top_p",
+          "type": "FLOAT",
+          "widget": {
+            "name": "music_top_p"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "music_repetition_penalty",
+          "name": "music_repetition_penalty",
+          "type": "FLOAT",
+          "widget": {
+            "name": "music_repetition_penalty"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "music_penalty_window",
+          "name": "music_penalty_window",
+          "type": "INT",
+          "widget": {
+            "name": "music_penalty_window"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "options",
+          "name": "options",
+          "type": "ACE_FLASH_OPTIONS",
+          "links": [
+            3,
+            4,
+            8
+          ]
+        }
+      ],
+      "widgets_values": [
+        "auto",
+        "bundled",
+        "auto",
+        15,
+        1,
+        242,
+        "auto",
+        2,
+        8192,
+        "ab3",
+        "simple",
+        1,
+        30,
+        0.9,
+        1,
+        0,
+        0.7,
+        30,
+        0.9,
+        1.005,
+        100,
+        1,
+        100,
+        0.95,
+        1.2,
+        50,
+        0,
+        false,
+        "auto",
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "id": 6,
+      "type": "AceFlashTranscribe",
+      "pos": [
+        490,
+        552
+      ],
+      "size": [
+        385,
+        670
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "AceFlashTranscribe"
+      },
+      "inputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 2
+        },
+        {
+          "localized_name": "mode",
+          "name": "mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "mode"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "lyrics_auto_recognition",
+          "name": "lyrics_auto_recognition",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "lyrics_auto_recognition"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "COMBO",
+          "widget": {
+            "name": "model"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "seed",
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "options",
+          "name": "options",
+          "shape": 7,
+          "type": "ACE_FLASH_OPTIONS",
+          "link": 3
+        },
+        {
+          "localized_name": "score_abc",
+          "name": "score_abc",
+          "shape": 7,
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "score_abc"
+          }
+        },
+        {
+          "localized_name": "lyrics",
+          "name": "lyrics",
+          "shape": 7,
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "lyrics"
+          }
+        },
+        {
+          "localized_name": "listen",
+          "name": "listen",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "listen"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "language",
+          "name": "language",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "language"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "second_hearing",
+          "name": "second_hearing",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "second_hearing"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "align_lyrics",
+          "name": "align_lyrics",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "align_lyrics"
+          },
+          "link": null
+        },
+        {
+          "name": "score_model",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "score_model"
+          },
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "score_abc",
+          "name": "score_abc",
+          "type": "STRING",
+          "links": [
+            5
+          ]
+        },
+        {
+          "localized_name": "lyrics",
+          "name": "lyrics",
+          "type": "STRING",
+          "links": [
+            6
+          ]
+        },
+        {
+          "localized_name": "seconds",
+          "name": "seconds",
+          "type": "FLOAT",
+          "links": null
+        },
+        {
+          "localized_name": "line_timings",
+          "name": "line_timings",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "full",
+        false,
+        "auto",
+        831001,
+        "fixed",
+        "",
+        "",
+        "the whole song",
+        "auto",
+        false,
+        false,
+        "SheetSage2 (BF16)"
+      ]
+    },
+    {
+      "id": 7,
+      "type": "AceFlashImportAudio",
+      "pos": [
+        955,
+        100
+      ],
+      "size": [
+        405,
+        292
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "AceFlashImportAudio"
+      },
+      "inputs": [
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 1
+        },
+        {
+          "name": "options",
+          "type": "ACE_FLASH_OPTIONS",
+          "link": 4,
+          "shape": 7
+        },
+        {
+          "name": "score_abc",
+          "type": "STRING",
+          "link": 5,
+          "shape": 7
+        },
+        {
+          "name": "style",
+          "type": "STRING",
+          "link": null,
+          "shape": 7,
+          "widget": {
+            "name": "style"
+          }
+        },
+        {
+          "name": "lyrics",
+          "type": "STRING",
+          "link": 6,
+          "shape": 7,
+          "widget": {
+            "name": "lyrics"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "widgets_values": [
+        "",
+        ""
+      ]
+    },
+    {
+      "id": 3,
+      "type": "AceFlashEditTrack",
+      "pos": [
+        1450,
+        470
+      ],
+      "size": [
+        435,
+        330
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "AceFlashEditTrack"
+      },
+      "inputs": [
+        {
+          "localized_name": "takes",
+          "name": "takes",
+          "type": "INT",
+          "widget": {
+            "name": "takes"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 7
+        },
+        {
+          "localized_name": "edits",
+          "name": "edits",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "edits"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "options",
+          "name": "options",
+          "shape": 7,
+          "type": "ACE_FLASH_OPTIONS",
+          "link": 8
+        },
+        {
+          "localized_name": "song_key",
+          "name": "song_key",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "song_key"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "use_audio",
+          "name": "use_audio",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "use_audio"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "align_lyrics",
+          "name": "align_lyrics",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "align_lyrics"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "evaluate",
+          "name": "evaluate",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "evaluate"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "widgets_values": [
+        2,
+        "",
+        "",
+        true,
+        false,
+        true
+      ]
+    },
+    {
+      "id": 4,
+      "type": "PreviewAudio",
+      "pos": [
+        1950,
+        470
+      ],
+      "size": [
+        340,
+        150
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAudio"
+      },
+      "inputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 9
+        },
+        {
+          "localized_name": "audioUI",
+          "name": "audioUI",
+          "type": "AUDIO_UI",
+          "widget": {
+            "name": "audioUI"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "links": null
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 5,
+      "type": "Note",
+      "pos": [
+        955,
+        685
+      ],
+      "size": [
+        410,
+        225
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "1. Load a recording. Describe its language and sound in Style.\n\n2. For vocals, enable lyrics_auto_recognition in Transcribe or disconnect its lyrics output and type the lines in Import Audio. For audio alone, remove Transcribe.\n\n3. Run once and open Edit track. Select a phrase for Retake, a line for Replace word or whole bars for Notes.\n\n4. Render, choose a take and click Apply & Run. Turn off & Run uses the saved original. Connect Save Audio to Edit Track to save a FLAC."
+      ],
+      "color": "#432",
+      "bgcolor": "#653",
+      "title": "ACE Flash  /  Import Audio"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      7,
+      0,
+      "AUDIO"
+    ],
+    [
+      2,
+      1,
+      0,
+      6,
+      0,
+      "AUDIO"
+    ],
+    [
+      3,
+      2,
+      0,
+      6,
+      5,
+      "ACE_FLASH_OPTIONS"
+    ],
+    [
+      4,
+      2,
+      0,
+      7,
+      1,
+      "ACE_FLASH_OPTIONS"
+    ],
+    [
+      5,
+      6,
+      0,
+      7,
+      2,
+      "STRING"
+    ],
+    [
+      6,
+      6,
+      1,
+      7,
+      4,
+      "STRING"
+    ],
+    [
+      7,
+      7,
+      0,
+      3,
+      1,
+      "AUDIO"
+    ],
+    [
+      8,
+      2,
+      0,
+      3,
+      3,
+      "ACE_FLASH_OPTIONS"
+    ],
+    [
+      9,
+      3,
+      0,
+      4,
+      0,
+      "AUDIO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

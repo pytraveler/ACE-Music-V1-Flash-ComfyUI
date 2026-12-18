@@ -36,11 +36,12 @@ RECOGNITION_TOOLTIP = (
     "The first time, this downloads Qwen3-ASR-1.7B, a 3.8 GiB speech model (Apache-2.0), into models/ace_music_flash. "
     "The lines are laid out by the language model in 'model'; with none on this machine, the writer's "
     "own (2.55 GiB) is downloaded too, as ACE Flash Write Song does. "
-    "Recognised words are close but not exact: read them through in 'Edit lyrics...' before singing them."
+    "The same model checks the final text for possible mishearings. Open 'Review...' to choose replacements."
 )
 MODEL_TOOLTIP = (
     "The language model that breaks recognised words into lines, and with 'second_hearing' on first chooses "
-    "between the two hearings. Used only with 'lyrics_auto_recognition' on; the same list as on ACE Flash Write "
+    "between the two hearings. It also suggests corrections in 'Review...'. Used only with "
+    "'lyrics_auto_recognition' on; the same list as on ACE Flash Write "
     "Song, and 'auto' downloads the writer's own model (2.55 GiB) when the machine has none. A section whose "
     "words it changes is broken into lines at its punctuation instead."
 )
@@ -69,7 +70,9 @@ LYRICS_EDIT_TOOLTIP = (
     "The edited lyrics kept on this node. Empty at first, which means the lyrics output is the "
     "section tags of the transcription, with the recognised words under them when "
     "'lyrics_auto_recognition' is on.\n\n'Edit lyrics...' fills it. An edit belongs to the "
-    "recording it was written for; lyrics written before any run are output as they are."
+    "recording it was written for; lyrics written before any run are output as they are. "
+    "With recognition on, 'Review...' checks these lyrics against the recognised words. "
+    "Suggestions do not change the output until you apply them and run the node again."
 )
 
 OTHER_TRACK_SCORE = (
@@ -146,6 +149,14 @@ WRITER_FETCHED = (
     "No language model was on this machine to lay the words out in lines, so the writer's own, "
     "{name} ({size}), is downloaded into the ComfyUI models folder, as ACE Flash Write Song does on first use."
 )
+
+
+class RecordingScore(str):
+    """Keep the original beat times on the direct STRING link to Import Audio.
+
+    The ABC text alone only carries the average tempo. Plain text, exported
+    scores and unrelated recordings never inherit this recording's clock.
+    """
 
 
 def lyric_lines(lyrics):
@@ -430,7 +441,7 @@ class Transcribe:
         else:
             if kept.score:
                 findings.append(("warn", OTHER_TRACK_SCORE))
-            written = self._written(heard, mode, unique_id)
+            written, beats = self._written(heard, mode, unique_id)
             score = written
             if mode == "full" and heard.get("simplified"):
                 findings.append(("notice", "Simplified {} chord symbols for ABC.".format(heard["simplified"])))
@@ -442,17 +453,21 @@ class Transcribe:
         own = sections.skeleton(found)
         heard_in = ""
         taken = None
+        review = None
+        supplied = edits.source_lyrics(lyrics, recording, None, findings, OTHER_TRACK_LYRICS)
         if lyrics_auto_recognition:
-            recognised, heard_in, taken = self._recognised(track, recording, heard, settings, model, seed, progress,
-                                                           unique_id, findings, named, bool(second_hearing))
+            recognised, heard_in, taken, review = self._recognised(
+                track, recording, heard, settings, model, seed, progress, unique_id, findings,
+                named, bool(second_hearing), supplied)
             own = recognised or own
-        words_out = edits.source_lyrics(lyrics, recording, own, findings, OTHER_TRACK_LYRICS)
+        words_out = own if supplied is None else supplied
         lines = lyric_lines(words_out)
         timings = []
         if not lines:
             if not lyrics_auto_recognition or align_lyrics:
                 findings.append(("notice", NO_LYRICS))
         elif align_lyrics:
+            settings["source_language"] = heard_in
             timings = self._timings(track, lines, settings, Band(node_progress, 0.9, 1.0), unique_id, findings)
         announce(unique_id, findings)
         ui = {edits.WORDS_UI: [score_mark], edits.TRACK_UI: [recording], edits.LYRICS_UI: [own],
@@ -460,6 +475,8 @@ class Transcribe:
                                 for chosen in MODE_CHOICES}]}
         if written is not None:
             ui[edits.SCORE_UI] = [written]
+        if review is not None:
+            ui[edits.REVIEW_UI] = [review]
         limit = cover_seconds(track["seconds"], score if keep_score else "")
         summary = "{} sections, {:.0f} seconds".format(len(found), track["seconds"])
         if limit != track["seconds"]:
@@ -468,7 +485,15 @@ class Transcribe:
             summary += ", words heard in {}".format(heard_in)
         if taken is not None:
             summary += ", {} {} from Whisper".format(taken, "word" if taken == 1 else "words")
+        if review and review["items"]:
+            summary += ", {} to review".format(len(review["items"]))
         node_progress.finish(summary)
+        if written is not None:
+            score = RecordingScore(score)
+            score.recording = recording
+            score.beats = beats
+            score.auto_lyrics = own if not lyrics.strip() else None
+            score.language = heard_in
         return {"ui": ui, "result": (score, words_out, limit, json.dumps(timings, ensure_ascii=False))}
 
     def _timings(self, track, lines, settings, progress, unique_id, findings):
@@ -479,9 +504,9 @@ class Transcribe:
             device = devices.resolve(devices.validate(settings["device"]))
             folder = download.ensure_aligner(settings, progress)
             reader = download.aligner_tokenizer(folder, settings, progress)
-            times = runtime.word_times(folder, reader, device, track["samples"], track["rate"],
-                                       "\n".join(lines), track["mark"], progress=progress,
-                                       cancelled=interrupted, low_vram=settings["low_vram"])
+            times = runtime.song_times(folder, reader, device, track["samples"], track["rate"],
+                                       "\n".join(lines), track["mark"], progress, interrupted, settings,
+                                       track["seconds"], settings.get("source_language", ""))
             result = timed_lines(lines, times, track["seconds"])
             if any(row["uncertain"] for row in result):
                 findings.append(("warn", "Some line times needed repair. Check the uncertain lines against the audio."))
@@ -528,27 +553,28 @@ class Transcribe:
             if not settings["keep_model_loaded"]:
                 runtime.unload()
 
-    def _written(self, heard, mode, unique_id) -> str:
+    def _written(self, heard, mode, unique_id) -> tuple:
         from .sheetsage import abc_rebuild, events
 
         try:
-            return abc_rebuild.build(events.score_rows(heard["events"], heard["seconds"]),
-                                     melody_only=(mode == "melody"))
+            rows = events.score_rows(heard["events"], heard["seconds"])
+            return abc_rebuild.build(rows, melody_only=(mode == "melody")), rows["beats"]
         except ValueError as error:
             refuse(unique_id, NO_SCORE.format(reason=str(error).rstrip(".")))
 
     def _recognised(self, track, recording, heard, settings, model, seed, progress, unique_id, findings,
-                    named=(), second=False) -> tuple:
-        """The recognised words laid out under the section tags ("" when none were heard), their language, and the words taken from Whisper.
+                    named=(), second=False, supplied=None) -> tuple:
+        """Return the layout, language, Whisper word count and a review of the actual output.
 
         ``named`` is what the 'language' field names (``languages.parse``);
         the speech model is told the one ``told_language`` picks from it.
         With ``second`` the words are heard a second time and mended
-        (``_second_hearing``); the last value is then how many words the
+        (``_second_hearing``); the third value is then how many words the
         mending took from Whisper, and None when it did not run or its answer
         was refused.
         """
-        from . import download
+        from . import download, llm
+        from .asr import layout
         from .sheetsage import events, sections
 
         try:
@@ -569,7 +595,7 @@ class Transcribe:
         words = self._words(folder, track, recording, timed, settings, hearing, unique_id, told)
         if not any(part.strip() for part in words["parts"]):
             findings.append(("notice", NO_WORDS))
-            return "", words.get("language") or "", None
+            return "", words.get("language") or "", None, None
         parts, taken, context = words["parts"], None, 0
         if second:
             words, parts, taken, context = self._second_hearing(track, recording, timed, folder, words, named, model, seed,
@@ -579,13 +605,19 @@ class Transcribe:
         pieces = [{"tag": section["tag"], "text": part} for section, part in zip(timed, parts)]
         wanted = sum(1 for piece in pieces if piece["text"].strip())
         findings.extend(_language_findings(named, told, words))
-        answer = self._layout(pieces, language, model, seed, settings, laying, findings, context)
-        from .asr import layout
-
-        lyrics, kept = layout.lay_out(pieces, answer)
-        if answer and kept < wanted:
-            findings.append(("notice", LAYOUT_CHANGED.format(changed=wanted - kept, total=wanted)))
-        return lyrics, language, taken
+        try:
+            answer, path, size = self._layout(pieces, language, model, seed, settings,
+                                              Band(laying, 0, 0.65), findings, context)
+            lyrics, kept = layout.lay_out(pieces, answer)
+            if answer and kept < wanted:
+                findings.append(("notice", LAYOUT_CHANGED.format(changed=wanted - kept, total=wanted)))
+            text = lyrics if supplied is None else supplied
+            readings = (lyrics, words["text"], words.get("whisper", ""))
+            review = self._review(text, readings, language, path, seed, size, settings, Band(laying, 0.65, 1))
+            return lyrics, language, taken, review
+        finally:
+            if not settings["keep_model_loaded"]:
+                llm.unload()
 
     def _words(self, folder, track, recording, timed, settings, progress, unique_id, told) -> dict:
         """Qwen3-ASR's words for the recording, told ``told`` ("" lets it tell), from the cache when heard before."""
@@ -681,7 +713,8 @@ class Transcribe:
         if verdict["refused"]:
             findings.append(("notice", MEND_REFUSED.format(why=MEND_WHY[verdict["refused"]])))
             return words, words["parts"], None, context
-        return words, asr_runtime.split(words, verdict["text"], timed), verdict["taken"], context
+        return (dict(words, whisper=second["text"]), asr_runtime.split(words, verdict["text"], timed),
+                verdict["taken"], context)
 
     def _whispered(self, hear, findings):
         """``hear()``'s answer; None, with a notice, when Whisper could not hear the recording."""
@@ -718,14 +751,17 @@ class Transcribe:
                                 progress=progress, settings=settings, greedy=False,
                                 max_new_tokens=mend.ANSWER_TOKENS, temperature=mend.TEMPERATURE, top_p=mend.TOP_P,
                                 top_k=mend.TOP_K, repetition_penalty=mend.REPEAT_PENALTY))), context
+        except InterruptedError:
+            translate_interrupt()
+            raise
         except Exception as error:
             log.warning("[ace_music_flash] choosing between the two hearings failed", exc_info=True)
             findings.append(("notice", MEND_LEFT_OUT.format(reason="the language model gave no answer: "
                                                             + _reason(error))))
             return None, 0
 
-    def _layout(self, pieces, language, model, seed, settings, progress, findings, context=0) -> str:
-        """The language model's answer for these words, kept per words, model, seed and context; "" when there is none.
+    def _layout(self, pieces, language, model, seed, settings, progress, findings, context=0) -> tuple:
+        """Return the layout answer and the model path and context to reuse for review.
 
         ``context`` is a context the model was just loaded with, to choose
         between two hearings: a smaller one than that is not asked for, so
@@ -743,19 +779,59 @@ class Transcribe:
             path = llm.resolve(model, settings, progress)
             digest = hashlib.sha256(repr(chat).encode("utf-8")).hexdigest()
             progress.ratio(0.0, "Laying the words out in lines")
-            return asr_runtime.laid_out(
+            answer = asr_runtime.laid_out(
                 (digest, asr_runtime.file_stamp(path), int(seed), size),
                 lambda: llm.run(path, chat, int(seed), size,
                                 settings["device"], keep_loaded=True, progress=progress, settings=settings,
                                 greedy=False, max_new_tokens=LAYOUT_TOKENS, temperature=LAYOUT_TEMPERATURE,
                                 top_p=LAYOUT_TOP_P))
+            return answer, path, size
+        except InterruptedError:
+            translate_interrupt()
+            raise
         except Exception as error:
             log.warning("[ace_music_flash] laying the recognised words out failed", exc_info=True)
             findings.append(("notice", LAYOUT_FAILED.format(reason=_reason(error))))
-            return ""
-        finally:
-            if not settings["keep_model_loaded"]:
-                llm.unload()
+            return "", None, size
+
+    def _review(self, text, readings, language, path, seed, size, settings, progress):
+        """A failed or malformed review must never take down the transcription."""
+        from . import llm, writer
+        from .asr import review, runtime as asr_runtime
+
+        result = dict(text=text, items=[], incomplete=False)
+        if not path:
+            return dict(result, incomplete=True)
+        try:
+            pages = review.pages(text, readings, language)
+            if not pages:
+                return None
+            stamp = asr_runtime.file_stamp(path)
+            size = max(size, *(writer.context_needed(chat, review.ANSWER_TOKENS) for _, chat in pages))
+            for i, (group, chat) in enumerate(pages):
+                if interrupted():
+                    raise InterruptedError()
+                band = Band(progress, i / len(pages), (i + 1) / len(pages))
+                band.ratio(0, f"Checking lyrics for misheard words ({i + 1}/{len(pages)})")
+                digest = hashlib.sha256(repr(chat).encode("utf-8")).hexdigest()
+                answer = asr_runtime.reviewed(
+                    (digest, stamp, int(seed), size),
+                    lambda: llm.run(path, chat, int(seed), size, settings["device"], keep_loaded=True,
+                                    progress=band, settings=settings, greedy=False, temperature=0.5,
+                                    top_p=0.92, top_k=32, max_new_tokens=review.ANSWER_TOKENS,
+                                    repetition_penalty=1.1))
+                try:
+                    result["items"].extend(review.suggestions(group, answer))
+                except ValueError as error:
+                    log.info("[ace_music_flash] skipped lyrics review page %d: %s", i + 1, error)
+                    result["incomplete"] = True
+        except InterruptedError:
+            translate_interrupt()
+            raise
+        except Exception:
+            log.warning("[ace_music_flash] lyrics review failed", exc_info=True)
+            result["incomplete"] = True
+        return result
 
 
 def _reason(error) -> str:

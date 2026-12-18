@@ -105,7 +105,7 @@ class Session:
             return separator_weights(self.opts, self.progress.node_id, self.progress)
         return None
 
-    def render(self, plan, score_abc="", plan_yaml="", splice=None):
+    def render(self, plan, score_abc="", plan_yaml="", splice=None, context=None):
         """Fixed length uses the bundled edit sampler with no preserved prefix or suffix."""
         from comfyui_version import __version__
         from nodes import ConditioningZeroOut
@@ -137,7 +137,8 @@ class Session:
         if splice and self.backend.name != "bundled":
             raise ValueError("Local token edits require the bundled Flash backend.")
         cond, seconds = self.ops.TextEncodeAceMusicFlash.execute(
-            self.clip, cap, lyrics, limit, seed, use_abc=False, abc=abc, plan_mode=mode(opts, yaml),
+            self.clip, cap, lyrics, limit, seed, use_abc=context is not None and bool(abc), abc=abc,
+            plan_mode=mode(opts, yaml),
             loop_depth=opts["loop_depth"], **sampling(opts, "music"),
             **({"splice": splice} if splice else {})).result
         resolved = cond[0][1].pop("resolved_plan", "")
@@ -150,6 +151,13 @@ class Session:
         latent = self.ops.EmptyAceMusicFlashLatentAudio.execute(seconds, 1).result[0]
         if list(latent["samples"].shape) != [1, 128, count]:
             raise RuntimeError("ACE Flash latent length differs from the music tokens")
+        if context is not None:
+            anchor, first, stop = context
+            if not splice or anchor.shape != latent["samples"].shape or not 0 <= first < stop <= count:
+                raise ValueError("Invalid Flash word context.")
+            mask = anchor.new_zeros((1, 1, count))
+            mask[:, :, first:stop] = 1
+            latent = dict(latent, samples=anchor * (1 - mask), noise_mask=mask)
         neg = ConditioningZeroOut().zero_out(cond)[0]
         sampler_seed = opts["sampler_seed"] if opts["sampler_seed"] >= 0 else seed
         sampler, scheduler = opts["sampler"], opts["scheduler"]

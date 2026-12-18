@@ -4,6 +4,7 @@ import {
     setWidgetValue, showWidget, sourceOf, textMenu, warned, widgetNamed,
 } from "./aceflash_controls.js";
 import { History, lyricsValue, sourceLyrics, splitMark } from "./aceflash_roll.js";
+import { openReview, receiveReview, restoreReview } from "./aceflash_review.js";
 import { EXAMPLES, GENRES } from "./aceflash_styles.js";
 import * as sheet from "./aceflash_sheet.js";
 
@@ -74,7 +75,7 @@ const SOURCE_TEXTS = {
             + "appear here, or add a section and write the lyrics now.",
         otherRow: "Written for another recording: this recording's own lyrics are sent on instead.",
         wordsHeading: "Recognised lyrics",
-        wordsRow: "Heard in the recording: read them through in Edit lyrics\u2026",
+        wordsRow: "Check possible mishearings in Review\u2026 or rewrite lines in Edit lyrics\u2026",
         tagsFound: " found in the transcription",
         noTags: "Run once, and the tags of the transcription appear here.",
     },
@@ -297,6 +298,13 @@ const EDITOR_STYLE = `
 .aceflash-toggle .aceflash-check { flex: 0 0 auto; width: 9px; height: 9px; box-sizing: border-box;
     border: 1px solid currentColor; border-radius: 2px; }
 .aceflash-toggle[aria-pressed="true"] .aceflash-check { background: #3B7DD8; border-color: #3B7DD8; }
+.aceflash-buttons.aceflash-review-row { gap: 4px; container-type: inline-size; }
+.aceflash-buttons.aceflash-review-row button { padding: 0 4px; flex: 1 1 auto; }
+@container (max-width: 470px) {
+    .aceflash-review-row button.aceflash-toggle { font-size: 0; gap: 0; }
+    .aceflash-review-row button.aceflash-toggle::after { content: "Text"; margin-left: 4px; font-size: 11px; }
+    .aceflash-review-row button { padding: 0 2px; font-size: 11px; }
+}
 .aceflash-node-text { width: 100%; height: 100%; box-sizing: border-box; display: flex;
     flex-direction: column; gap: 3px; font-family: system-ui, sans-serif; font-size: 11px;
     line-height: 16px; color: var(--input-text, #ddd); }
@@ -1511,6 +1519,13 @@ function paintLyricsSummary(node) {
     const wired = sourceOf(node, LYRICS);
     const box = sourceLyrics(node, widgetNamed(node, LYRICS)?.value);
     if (node.__aceflashResetLyrics) node.__aceflashResetLyrics.hidden = Boolean(wired) || !box.edited;
+    if (node.__aceflashReviewButton) {
+        const button = node.__aceflashReviewButton;
+        const count = node.__aceflashReview?.items.length;
+        button.textContent = count ? "Review (" + count + ")" : "Review\u2026";
+        button.hidden = !node.__aceflashReview && !widgetNamed(node, "lyrics_auto_recognition")?.value;
+        button.parentElement?.classList.toggle("aceflash-review-row", !button.hidden);
+    }
     if (node.__aceflashButton) node.__aceflashButton.disabled = Boolean(wired);
     if (wired) {
         row(faint("The lyrics come in through a wire from "), strong(wired.title || "another node"));
@@ -1557,6 +1572,10 @@ function install(node) {
     const { buttons } = buttonRow(node, "aceflash_song_edit", lyricsOnly ? [
         { label: LYRICS_LABEL, tooltip: texts?.lyricsTooltip, onClick: () => openEditor(node) },
         { label: RESET_LYRICS_LABEL, tooltip: texts?.resetTooltip, onClick: () => resetLyrics(node) },
+        ...(isTranscribe(node) ? [{
+            label: "Review\u2026", tooltip: "Check the last recognition for possible mishearings and choose replacements.",
+            onClick: () => openReview(node, tagColor),
+        }] : []),
         { label: TEXT_LABEL, tooltip: LYRICS_TEXT_TOOLTIP, onClick: () => flipText(node) },
     ] : [
         { label: EDIT_LABEL, tooltip: EDIT_TOOLTIP, onClick: () => openEditor(node) },
@@ -1566,9 +1585,13 @@ function install(node) {
     if (lyricsOnly) {
         node.__aceflashResetLyrics = buttons[1];
         buttons[1].hidden = true;
+        if (isTranscribe(node)) {
+            node.__aceflashReviewButton = buttons[2];
+        }
     }
     const toggle = buttons[buttons.length - 1];
     toggle.classList.add("aceflash-toggle");
+    if (isTranscribe(node)) toggle.setAttribute("aria-label", TEXT_LABEL);
     toggle.prepend(element("span", "aceflash-check"));
     node.__aceflashTextToggle = toggle;
 
@@ -1590,7 +1613,7 @@ function install(node) {
     }
     unbindSockets(node);
 
-    for (const name of [STYLE, LYRICS]) {
+    for (const name of [STYLE, LYRICS, "lyrics_auto_recognition"]) {
         const widget = widgetNamed(node, name);
         if (!widget) continue;
         const original = widget.callback;
@@ -1659,6 +1682,7 @@ app.registerExtension({
                 const track = message?.[TRACK_UI]?.[0];
                 if (typeof tags === "string") this.__aceflashLyrics = tags;
                 if (typeof track === "string") this.__aceflashTrack = track;
+                if (isTranscribe(this)) receiveReview(this, message);
                 if (typeof tags === "string" || typeof track === "string") paintSummary(this);
                 return result;
             };
@@ -1680,6 +1704,9 @@ app.registerExtension({
         const onConfigure = nodeType.prototype.onConfigure;
         nodeType.prototype.onConfigure = function () {
             const result = onConfigure?.apply(this, arguments);
+            if (isTranscribe(this)) {
+                this.__aceflashReview = restoreReview(this.properties?.aceflash_lyrics_review);
+            }
             unbindSockets(this);
             setTimeout(() => refresh(this), 0);
             return result;
@@ -1694,6 +1721,11 @@ app.registerExtension({
         const onSerialize = nodeType.prototype.onSerialize;
         nodeType.prototype.onSerialize = function (saved) {
             const result = onSerialize?.apply(this, arguments);
+            if (isTranscribe(this) && saved?.properties) {
+                const review = this.__aceflashReview;
+                if (review?.link === null) saved.properties.aceflash_lyrics_review = { ...review };
+                else delete saved.properties.aceflash_lyrics_review;
+            }
             rebindOnSave(saved);
             return result;
         };

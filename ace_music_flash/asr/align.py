@@ -18,11 +18,27 @@ the section they lead into. Standard library only.
 from __future__ import annotations
 
 import difflib
+import math
 
 PUNCTUATION = ".!?;:,\u2026"
 SENTENCE_END = ".!?\u2026"
 SNAP = 2
 PICKUP_WORDS = 3
+
+
+def hearing_windows(seconds, notes):
+    """Prefer vocal rests close to each 21 s cut. Leave room for pickups."""
+    count = math.ceil(seconds / 21)
+    edges = [0.0]
+    for i in range(1, count):
+        target = seconds * i / count
+        gaps = [(min(c - 0.4, max(b + 0.4, target)), c - b)
+                for (_, b), (c, _) in zip(notes, notes[1:])
+                if c - b > 1 and b < target + 4 and c > target - 4]
+        if gaps:
+            target = min(gaps, key=lambda gap: abs(gap[0] - target) - min(2, gap[1]))[0]
+        edges.append(target)
+    return edges + [seconds]
 
 
 def normal(word: str) -> str:
@@ -42,15 +58,56 @@ def _guide(sections: list) -> tuple:
     return words, owners
 
 
+def _runs(target, guide):
+    """Align the whole sequence before choosing a repeated chorus.
+
+    A greedy longest block can pair chorus one with chorus three and
+    leave no guide for the intervening verses. Store one direction byte
+    per cell and limit work on unusually long input.
+    """
+    if len(target) * len(guide) > 4000000:
+        yield from difflib.SequenceMatcher(None, target, guide, autojunk=False).get_matching_blocks()
+        return
+    history = []
+    prev = list(range(len(guide) + 1))
+    for i, word in enumerate(target, 1):
+        row = [i]
+        directions = bytearray(len(guide))
+        for j, other in enumerate(guide):
+            cost = prev[j] + (word != other)
+            if prev[j + 1] + 1 < cost:
+                cost = prev[j + 1] + 1
+                directions[j] = 1
+            if row[j] + 1 < cost:
+                cost = row[j] + 1
+                directions[j] = 2
+            row.append(cost)
+        history.append(directions)
+        prev = row
+    i, j = len(target), len(guide)
+    runs = []
+    while i and j:
+        direction = history[i - 1][j - 1]
+        if not direction and target[i - 1] == guide[j - 1]:
+            end = i
+            while i and j and not history[i - 1][j - 1] and target[i - 1] == guide[j - 1]:
+                i -= 1
+                j -= 1
+            runs.append((i, j, end - i))
+        else:
+            i -= direction != 2
+            j -= direction != 1
+    yield from reversed(runs)
+
+
 def anchors(tokens: list, sections: list, shortest: int = 2) -> tuple:
     """``[(token index, guide index, section)]`` for whole-song words matched in runs of ``shortest`` or more, and each guide word's section."""
     guide, owners = _guide(sections)
     target = [normal(token) for token in tokens]
-    matcher = difflib.SequenceMatcher(None, target, guide, autojunk=False)
     found = []
-    for block in matcher.get_matching_blocks():
-        if block.size >= shortest:
-            found.extend((block.a + step, block.b + step, owners[block.b + step]) for step in range(block.size))
+    for a, b, size in _runs(target, guide):
+        if size >= shortest:
+            found.extend((a + step, b + step, owners[b + step]) for step in range(size))
     return found, owners
 
 

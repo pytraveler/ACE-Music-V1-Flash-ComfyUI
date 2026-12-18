@@ -130,7 +130,11 @@ VOCALS_BYTES = 913106900
 VOCALS_MARKERS = ("band_split.to_features.0.0.gamma", "mask_estimators.0.to_freqs.0.0.0.weight",
                   "layers.0.0.layers.0.0.to_gates.weight")
 
+WORD_TOKENIZER = ("HoppouAI/ACE-Music-v1-Flash-Audio-Tokenizer", "flash-audiotok-v1.safetensors")
+WORD_ENCODER = ("mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder", "ms2_latent_encoder.safetensors")
 AUX_REVISIONS = {
+    WORD_TOKENIZER[0]: "55b6fe2c7d22bd53b02761a1d8e0c7f101250a30",
+    WORD_ENCODER[0]: "5e03a95288047135273a99d13d5a33166d8d32f8",
     SHEET_REPO: "fc5537d158e6045d5f45b3410c831fce638ca4c1",
     MERT_REPO: "ef3b0e441d17b9f6ecd3b031d8d6d2d8f25fc683",
     REPACK_REPO: "2f76ca75e6ee094169de899cc7fc99d6887e2196",
@@ -140,6 +144,8 @@ AUX_REVISIONS = {
     VOCALS_REPO: VOCALS_REVISION,
 }
 AUX_DIGESTS = {
+    WORD_TOKENIZER: "7b5db1eab8f9ce013c2a2e3c4ca09b15a4a78aad938dd3b0ddd45ee960b8c113",
+    WORD_ENCODER: "24715a118e6179ac0cab85a953ea93108e142b6154a09f37158f3c6d0505a200",
     (SHEET_REPO, WEIGHTS_NAME): "b235f68091a5f5b644000f2b5acb57d1e70432aca2b34ab1b9cf27236e1f4274",
     (MERT_REPO, WEIGHTS_NAME): "e6dd2ab187d6dd62b6521cd7d8f932e237acf0c5757745a7232082e28391350d",
     (REPACK_REPO, SHEETSAGE_PATH): "5fd960ce3df281e3f3a889d174584d88f96247711480cf96377b12d7e8b6adc5",

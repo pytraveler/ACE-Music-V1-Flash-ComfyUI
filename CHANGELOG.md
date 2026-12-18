@@ -1,5 +1,14 @@
 # Changes
 
+## 0.7.0 - 2026-12-18
+
+- **ACE Flash Import Audio** brings an existing recording into **Edit Track**. Open **13 - Import audio** to get started. The node stores the original performance and its music codes in **Saved songs**. Flash generates audio only when you render an edit. Connect **Transcribe** directly to use the recording's beat grid.
+- **Replace word** in **Edit Track** works with **Import Audio** or **Load Audio**. Select a sung line of 0.8 to 15 seconds, change one word and compare up to four takes with or without a score. On imported songs, **New words** can also limit the edit to one to four words in a line. These edits are experimental. Listen for changes in diction, voice and neighbouring sounds.
+- **Review** in **Transcribe** checks supplied or recognised lyrics with the selected GGUF when `lyrics_auto_recognition` is on. Click a highlighted word to see up to six alternatives or enter your own. Only **Apply** saves corrections. To use them on import, run **Transcribe** separately and review the lyrics before the first import.
+- **Edit Track** adds **Apply & Run**. Send the selected take to all active workflow outputs without singing it again. When comparing takes on the same timeline, the editor keeps the zoom, playback position, selection and loop.
+
+After updating, restart ComfyUI and refresh the browser with **Ctrl+F5**. With `download=auto`, import and word edits can download the HoppouAI tokenizer and MS2 encoder (1.73 GiB combined), the Flash checkpoint and any missing alignment or score models needed for the edit. Use `download=off` for local files only.
+
 ## 0.6.0 - 2026-12-18
 
 - **ACE Flash Save Song** saves a FLAC and up to four files with the same number. Connect `audio` and `generation_info` from **Generate Song** and choose which files to keep alongside the audio. The switches control the ABC score, MIDI, lyrics (TXT) and generation settings (JSON). Try **12 - Save a song**.

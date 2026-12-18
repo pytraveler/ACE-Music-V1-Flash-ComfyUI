@@ -115,7 +115,7 @@ export function describeAudioEdit(op, seconds, db) {
 }
 
 
-export const LOCAL = {retake:"Retake", words:"New words", notes:"Notes", style:"Style",
+export const LOCAL = {retake:"Retake", words:"New words", replace_word:"Replace word", notes:"Notes", style:"Style",
     continue:"Go on", break:"Break", move:"Move"};
 export const STRUCTURAL = ["move", "continue", "break"];
 
@@ -124,6 +124,7 @@ export const AUDIO_EDITS = ["gain", "mute", "fade_in", "fade_out", "normalize_pe
 export function describeEdit(item, index) {
     if (Object.hasOwn(LOCAL, item.op)) {
         let name = LOCAL[item.op];
+        if (item.op === "replace_word") name += item.score ? " with score" : " without score";
         if (item.op === "style") {
             if (item.voice === "female" || item.voice === "male") name += ", " + item.voice + " vocals";
             if (item.octave) name += item.octave < 0 ? ", octave down" : ", octave up";
@@ -143,19 +144,19 @@ export function describeEdit(item, index) {
 export function readEdits(text) {
     if (!text) return { edits: [], song: "" };
     try {
-        const { song, items } = JSON.parse(text);
+        const { song, items, take } = JSON.parse(text);
         if (typeof song === "string" && Array.isArray(items) && items.every(e =>
             (e?.op === "cut" || Object.hasOwn(LOCAL, e?.op) || AUDIO_EDITS.includes(e?.op)) &&
             ((e.op === "words" && !("start" in e) && !("end" in e)) ||
-                (Number.isFinite(e.start) && Number.isFinite(e.end))))) return { song, edits: items };
+                (Number.isFinite(e.start) && Number.isFinite(e.end))))) return { song, edits: items, take };
     } catch (error) {
         console.warn("[ACE Flash] Invalid edit list", error);
     }
     return { edits: [], song: "", error: "Cannot read these edits. Reset the track to start again." };
 }
 
-export function writeEdits(items, song) {
-    return JSON.stringify({song, items});
+export function writeEdits(items, song, take) {
+    return JSON.stringify({song, items, take});
 }
 
 export function gridFor(record, pickup = false) {
@@ -165,7 +166,7 @@ export function gridFor(record, pickup = false) {
     const sections = [];
     const beats = [];
     for (let i = 0; i < record.bars.length; i++) {
-        const [, label,,, count] = record.bars[i];
+        const [, label,,, count, measured] = record.bars[i];
         const name = label || "Music";
         if (!i || sections.at(-1).name !== name) {
             sections.push({ name, start:bars[i], bar:i, bars:0 });
@@ -173,6 +174,10 @@ export function gridFor(record, pickup = false) {
         const section = sections.at(-1);
         section.end = bars[i+1];
         section.bars++;
+        if (measured?.length) {
+            beats.push(...measured);
+            continue;
+        }
         for (let j = 0; j < (count || 1); j++) {
             beats.push(bars[i] + (bars[i+1] - bars[i]) * j / (count || 1));
         }
@@ -217,6 +222,25 @@ export function remainingEdits(edits, done, rate) {
         result.push({...edit, start:start / rate, end:end / rate});
     }
     return result;
+}
+
+export function timedSections(rows, grid) {
+    const sections = grid?.sections || [];
+    if (sections.length < 2 || rows.some(row => !row.tag && row.line.trim() && !row.cues.length)) return null;
+    const starts = new Map();
+    let active = -1;
+    for (const [index, {cues}] of rows.entries()) {
+        if (!cues.length) continue;
+        const from = cues[0].from;
+        const middle = cues[Math.floor(cues.length / 2)];
+        const at = Math.max(from + 1.2, (middle.from + middle.to) / 2);
+        const next = sections.findLastIndex(section => section.start <= at);
+        if (next > active) {
+            active = next;
+            starts.set(index, sections[next]);
+        }
+    }
+    return starts.size ? starts : null;
 }
 
 export function lyricLines(text, timed) {

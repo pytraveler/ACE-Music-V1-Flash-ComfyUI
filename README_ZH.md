@@ -51,6 +51,7 @@ caption + lyrics
   - [ACE Flash Transcribe](#ace-flash-transcribe)
   - [ACE Flash Load MIDI](#ace-flash-load-midi)
   - [ACE Flash Vocals Only](#ace-flash-vocals-only)
+  - [ACE Flash Import Audio](#ace-flash-import-audio)
   - [ACE Flash Edit Track](#ace-flash-edit-track)
     - [已保存的歌曲](#已保存的歌曲)
   - [ACE Flash Service](#ace-flash-service)
@@ -131,6 +132,7 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 | 10 | [Instrumental](#ace-flash-generate-song) | 生成纯音乐 | Flash |
 | 11 | [Long song](#ace-flash-generate-song) | 生成带重复副歌的长歌 | Flash |
 | 12 | [Save a song](#ace-flash-save-song) | 一起保存音频、乐谱、歌词和生成参数 | Flash |
+| 13 | [Import audio](#ace-flash-import-audio) | 为 Edit Track 准备录音 | Flash + SheetSage2 |
 
 ## 节点
 
@@ -221,6 +223,16 @@ Transcribe 的 `score_model` 默认使用合并的 BF16 权重。选择 **SheetS
 - 首次运行 Transcribe 或 Load MIDI 后，选择 **Edit lyrics → Clear lyrics → Apply** 可仅保留段落标签。若要让 lyrics 输出为空，请连同标签一起删除并点击 **Apply**。点击节点上的 **Reset lyrics**，下次运行时将恢复原始歌词。
 - 示例默认使用 Qwen3-ASR。language 可填 **en**、**ru** 或 **ru,en**。请检查近音词。与 Write Song 共用的 GGUF 模型负责分行，开启 **second_hearing** 后还会比较 Whisper 的结果。修改 seed 会复用识别缓存。独立选项 **align_lyrics** 使用 ForcedAligner 对齐最终歌词，包括手动输入的歌词。line_timings 输出以秒为单位的 JSON，标记 uncertain 的行需核对。
 
+#### 检查歌词
+
+开启 `lyrics_auto_recognition` 并运行 **Transcribe**。所选的 GGUF 模型会额外检查一次输出歌词。如果已提供 `lyrics`，模型会将输入文本与识别结果进行比对。否则，它会检查识别出的歌词。建议单独保存。无需开启 Whisper 即可使用 **Review**。
+
+![Review 窗口中的示例歌词和替换建议](docs/review.jpg)
+
+点击 **Review** 并选择高亮的词。红色、黄色和蓝色分别表示模型认为该词有误的把握为高、中、低。模型也可能判断错误。每个词最多提供六个替换建议，模型认为最可能的排在前面。可以保留原词、选择建议或输入自己的版本。改动会显示为绿色，仅影响当前选中的位置。点击 **Apply** 将歌词保存到当前节点，并关联到本次录音。再次运行节点后，修改才会传给下游节点，并在启用 `align_lyrics` 时更新行时间。点击 **Cancel** 可放弃修改。
+
+如果 `lyrics` 已连接其他节点，**Disconnect & Apply** 会先请求确认，再断开连线并保存编辑后的副本。上游文本保持不变。在 **Edit lyrics** 中手动修改后，请重新运行 Transcribe 刷新建议。
+
 ### ACE Flash Load MIDI
 
 **4 - Sing a MIDI file** 将 Load MIDI 的两个输出接到 Generate Song。选择或拖入 .mid、.midi、.kar 或 .rmi 文件。可自动选择音轨或按编号指定。full 读取 Chords 音轨或推断和弦，melody 省略和弦。关闭 without_sections 可保留段落。运行 Load MIDI 后可以用 **Edit lyrics** 添加歌词。只有段落标签时会生成纯音乐。更换文件会停用原修改，更换模式或音轨会停用原乐谱修改。
@@ -236,18 +248,34 @@ Transcribe 的 `score_model` 默认使用合并的 BF16 权重。选择 **SheetS
 
 ![人声分离结果](docs/vocals.jpg)
 
+### ACE Flash Import Audio
+
+打开 **13 - Import audio**。将 **Load Audio** 接入 **Import Audio**，再把 `audio` 输出接到 **Edit Track**。在 **style** 中填写语言和风格，例如 `Chinese pop`。通过 **Options** 选择后续编辑使用的 Flash 权重和采样参数。
+
+- **Retake** 只需要录音。按小节编辑或修改音符时，请像示例一样将 **Transcribe** 接到 `score_abc`。
+- 编辑人声时，请在首次运行前开启 **Transcribe** 的 `lyrics_auto_recognition`，或断开其 `lyrics` 输出并在 **Import Audio** 中输入原歌词。
+- 如需先核对识别出的歌词，请单独运行 **Transcribe**。打开 **Review**，修正歌词并点击 **Apply**，然后再首次运行整个工作流。
+- 点击 **Run**，再打开 **Edit track**。即使关闭了 `save_song`，录音和音乐编码也会存入 **Saved songs**。只有渲染模型编辑时才会生成音乐。
+
+输入一段 1 至 600 秒的单声道或立体声录音。输出为 48 kHz 立体声，最后一帧不足 40 毫秒时用静音补齐。首次导入可能下载 Flash 权重和 HoppouAI 分词器。编辑时还可能需要 MS2 编码器。再次导入会复用已保存的编码。如果自动转录结果发生变化，节点会发出提示并保留原有歌词和乐谱。手动修改歌词、乐谱、风格或生成参数会停止导入。
+
+将 **Transcribe** 直接连接到 **Import Audio**，即可按原录音的实际节拍显示网格。用同一录音重新运行整个工作流可以更新旧网格。如果已安装 ForcedAligner，**Edit Track** 首次打开导入的录音时会自动对齐歌词。对于较长的录音，已安装的 Qwen3-ASR 可帮助定位重复的歌词。若尚未安装对齐模型，可在 **Edit Track** 中开启 **align_lyrics** 下载。
+
 ### ACE Flash Edit Track
 
 ![首次渲染前的 Edit Track 节点及曲库入口](docs/edit.jpg)
 
 #### 音轨窗口
 
-[替换歌词](#new-words) | [更换风格或人声](#style) | [已保存的歌曲](#已保存的歌曲)
+[替换单词](#replace-word) | [替换歌词](#new-words) | [更换风格或人声](#style) | [已保存的歌曲](#已保存的歌曲)
 
 1. 添加 **ACE Flash Edit Track**，在 **Saved songs** 中按歌词、描述、备注或种子搜索。点击箭头展开各个版本。双击录音可打开它并跳过已连接的生成器，重启 ComfyUI 后仍有效。要重新使用输入音频，在 Classic 中点击 **audio** 旁的方框，或在 Nodes 2.0 中开启 **use_audio**。使用音频输入运行 Edit Track 会保存一条最长十分钟的单声道或立体声录音。
 2. 打开 **Edit track**，在波形上拖选片段，试听、循环或通过 **Export selected** 导出 PCM16 WAV。有乐谱时，点击段落即可选中，默认按小节吸附，按住 Alt 可按拍吸附，也可包含弱起。歌词时间是估计值。**align_lyrics** 使用 ForcedAligner 对齐已保存的歌词。未修改的无损文件可以匹配原曲。对于未知录音，可按秒选择片段。
 3. 点击 **Cut** 剪切，或打开 **Audio…** 调整增益、静音、淡入、淡出和峰值归一化。修改直接写入节点。**Undo last edit** 撤销最后一项修改。**Render** 运行选中的节点并保存结果。时间均基于原曲，先按列表顺序调整音量，再剪切。
 4. 切换 **As it was** 和 **Last render** 对比原曲与上次结果。**Reset track** 清空节点的编辑列表。在 **Saved songs** 中将鼠标悬停在录音上即可播放、添加备注或删除单个版本。删除原曲会同时删除它的所有版本。
+5. 选好版本后点击 **Apply & Run**。如果音频输入已连接并启用，选择 **Turn off & Run** 会关闭输入并使用保存的原曲，连线仍保留。**Keep on & Run** 会检查上游音频，可能触发重新生成。如果歌曲已改变，节点会拒绝应用原曲的编辑。**Cancel** 返回编辑器，**Close** 只关闭窗口。
+
+两种运行方式都会执行整个工作流和所有启用的输出节点。示例 **8** 和 **13** 使用 **Preview Audio**。要将编辑结果保存为 FLAC，请将 **Save Audio** 连接到 **Edit Track** 的输出。
 
 ![音轨编辑与片段导出](docs/track.jpg)
 
@@ -261,13 +289,23 @@ Generate Song、Render Plan 和 Decode Latents 默认在 `ComfyUI/user/ace_music
 
 #### 本地 Flash 编辑（实验性）
 
-先运行一次 **8 - Edit a song**。打开 **Edit track**。使用 **New words** 时，取消波形选区后点击歌词行。使用 **Notes** 和 **Style** 时，开启 **Snap to grid**，关闭 **Include pickup** 和 **Snap to lyrics**，选择完整小节。操作按钮、**Seed**、**Takes** 和第二个 **Render** 按钮都在波形下方。此功能使用内置引擎和原始检查点，需要保存了音乐编码和计划的完整混音。旧歌曲请先重新生成。导入、剪切后的音频和分离的人声可以使用普通音频编辑。服务生成的歌曲请用 **Service**。
+先运行一次 **8 - Edit a song**。打开 **Edit track**。使用 **New words** 时，取消波形选区后点击歌词行。使用 **Notes** 和 **Style** 时，开启 **Snap to grid**，关闭 **Include pickup** 和 **Snap to lyrics**，选择完整小节。操作按钮、**Seed**、**Takes** 和第二个 **Render** 按钮都在波形下方。除 **Replace word** 外，Flash 本地编辑工具需要保存了音乐编码和计划的完整混音。服务生成的歌曲请用 **Service**。
+
+##### Replace word
+
+**Replace word** 也适用于导入的录音。将 **Load Audio** 连接到 **Edit Track** 并运行一次，打开 **Edit track**，也可以从曲库打开录音。选择完整的一行演唱（0.8 至 15 秒），点击 **Replace word**。输入原句和新句，只替换一个词并保留至少一个相邻词。请用空格分词。**Style** 可填写语言和风格，例如 `Chinese pop`。建议在 **Nearby lyrics** 中粘贴上下文，其中原句应单独占一行，且只出现一次。
+
+选择 **Follow score** 或 **Without score**，再点击 **Add edit** 和 **Render**。最多比较四个版本。如果前一个词受影响，请减小 **Lead-in**。Flash 使用最多 30 秒的上下文，只混入目标词附近的片段，保留原始时长、声道数和采样率。请试听相邻词。新版本支持继续替换单词和普通音频编辑。如果录音经过 **Import Audio**，Flash 会更新替换位置附近的音乐编码，新版本可继续用于 **Retake**。
+
+首次使用可能会下载 HoppouAI 分词器和 MS2 编码器（共 1.73 GiB，存放在 `models/audio_encoders`）、Qwen3 ForcedAligner 和可选的 SheetSage2。将 **download** 设为 **off** 可仅使用本地文件。模型链接见 [NOTICE](NOTICE.md)。
 
 ##### Retake 与 Notes
 
 **Retake** 重新生成选区。**Notes** 打开钢琴卷帘，修改的音符和延音线应完整包含在选区内。
 
 ##### New words
+
+对于导入的歌曲，在一行内替换一至四个词，并至少保留一个相邻词，Flash 会保留修改片段前后的原唱。此方式适用于 0.8 至 15 秒的单行歌词，所需模型与 **Replace word** 相同。其他修改会重新演唱整段选区。
 
 点击右侧歌词行，修改后点击任一 **Render**。按住 Shift 点击相邻行可扩大范围。保持行数和节奏。没有选区时，ForcedAligner 会在原唱中定位该句（可能需要下载 1.71 GiB）。手动选择时请在波形中选中整句，至少 0.8 秒。Alt 点击可选中有时间标记的词，**Clear** 恢复自动定位。即使关闭 **evaluate**，已安装的 Qwen3-ASR 也会检查最长 30 秒的片段。如果识别未能确认修改，请试听并尝试其他种子。
 
@@ -282,6 +320,8 @@ Generate Song、Render Plan 和 Decode Latents 默认在 `ComfyUI/user/ace_music
 ##### 比较版本
 
 **Render** 后可比较 1 至 4 个版本。**Suggested** 根据接缝电平差及可用的评分推荐。启用 **evaluate** 可使用已安装的 SheetSage2 和 Qwen3-ASR 估计音符及歌词，语音片段最长 30 秒，评估不会下载模型。节奏、音高和发音可能偏移，也可能残留人声。试听后点击 **Use take as source**，下一次运行会跳过生成器并输出所选版本，可继续编辑。
+
+播放时可切换版本。时间轴一致时，缩放、选区和循环播放都会保留。**Apply & Run** 会直接输出所选版本，即使 **Suggested** 标记在其他版本上。**Render** 会重新执行编辑列表。
 
 ![比较两个本地版本](docs/takes.jpg)
 
