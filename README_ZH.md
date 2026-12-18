@@ -80,7 +80,7 @@ caption + lyrics
 | 资源 | 要求 |
 | --- | --- |
 | Python | ComfyUI 使用的 Python 3.10 或更高版本 |
-| 依赖 | `requests`、`PyYAML`、`tokenizers`。插件使用 ComfyUI 自带的 Torch。 |
+| 依赖 | `requests`、`PyYAML`、`tokenizers`、`numba`、`py3langid`。插件使用 ComfyUI 自带的 Torch。 |
 | 磁盘 | INT8 检查点占 **6.92 GB**。其他下载取决于工作流。 |
 | 曲库 | 录音最多 8 GiB，播放缓存最多 128 MiB。 |
 
@@ -299,13 +299,23 @@ Generate Song、Render Plan 和 Decode Latents 默认在 `ComfyUI/user/ace_music
 
 首次使用可能会下载 HoppouAI 分词器和 MS2 编码器（共 1.73 GiB，存放在 `models/audio_encoders`）、Qwen3 ForcedAligner 和可选的 SheetSage2。将 **download** 设为 **off** 可仅使用本地文件。模型链接见 [NOTICE](NOTICE.md)。
 
+如果词语的起止时间不确定，**Replace word** 和 **New words** 的短句修改会分离人声后重新定位，可能需要下载 Mel-Band RoFormer。如果仍无法定位，请在波形上选择更短的乐句并核对原歌词。**Check words** 表示语音识别未能确认替换，请通过 **As it was** 对比原唱后再使用该版本。
+
 ##### Retake 与 Notes
 
 **Retake** 重新生成选区。**Notes** 打开钢琴卷帘，修改的音符和延音线应完整包含在选区内。
 
 ##### New words
 
-对于导入的歌曲，在一行内替换一至四个词，并至少保留一个相邻词，Flash 会保留修改片段前后的原唱。此方式适用于 0.8 至 15 秒的单行歌词，所需模型与 **Replace word** 相同。其他修改会重新演唱整段选区。
+打开 **13 - Import audio**，点击至少包含两个词的歌词行，在行首加一个短词。例如，将 `Come back tonight` 改为 `You come back tonight`。这个词需要在歌曲的其他位置唱过并出现在歌词中，原句前还要有人声停顿。此功能按空格区分词语。
+
+保持勾选 **Reuse first word from this recording**，将 **Takes** 设为 2，点击 **Add edit** 和 **Render**。用 **As it was** 对比原唱，**Voice from** 显示人声的来源时间。插入的词保持原有时长，后面的音乐和歌词位置不变。搜索可能会下载 Mel-Band RoFormer、Qwen3-ASR 和 Qwen3-ForcedAligner。将 **download** 设为 **off** 时只使用本地文件。找不到合适的片段或取消勾选时，Flash 会重新演唱该句。
+
+如果歌词时间不确定，请在波形上手动选中整句以及前面的停顿。
+
+对于导入的歌曲，在一行内替换一至四个词，并至少保留一个相邻词，Flash 会保留修改片段前后的原唱。此方式适用于 0.8 至 15 秒的单行歌词，所需模型与 **Replace word** 相同。较大范围的修改会重新演唱整段选区。
+
+如果歌词时间包含较长的前奏，编辑器会先根据人声核对起止时间。必要时请在波形上仅选中实际演唱的那一句。点击 **Render** 后，波形上会高亮显示所选版本实际修改的片段。
 
 点击右侧歌词行，修改后点击任一 **Render**。按住 Shift 点击相邻行可扩大范围。保持行数和节奏。没有选区时，ForcedAligner 会在原唱中定位该句（可能需要下载 1.71 GiB）。手动选择时请在波形中选中整句，至少 0.8 秒。Alt 点击可选中有时间标记的词，**Clear** 恢复自动定位。即使关闭 **evaluate**，已安装的 Qwen3-ASR 也会检查最长 30 秒的片段。如果识别未能确认修改，请试听并尝试其他种子。
 
@@ -367,12 +377,13 @@ acemusic ps
 | `backend` | `auto` | 优先使用兼容的 `native` 实现，否则使用 `bundled`。 |
 | `score_mode` | `auto` | 使用传入的 ABC 或生成乐谱。`provided` 要求提供 ABC，`none` 忽略 ABC。 |
 | `steps`, `cfg` | `15`, `1.0` | DiT 采样步数与引导强度。 |
-| `sampler`, `scheduler` | `ab3`, `simple` | 还可选择 `euler`、`heun` 或 `dpmpp_2m`，搭配 `simple`、`normal` 或 `beta` 调度。Heun 会增加模型调用次数。比较时请保持计划和采样种子不变。 |
+| `sampler`, `scheduler` | `ab3`, `simple` | 选择 `midpoint`、`simple` 和 16 步即可使用 ACE Music v0.3.2 的采样器设置（调用模型 32 次）。还可选择 `euler`、`heun`、`dpmpp_2m` 和 `normal`、`beta` 调度。比较时请保持计划和采样种子不变。 |
 | `sampler_seed` | `-1` | 跟随 `seed` 或指定独立的采样种子。 |
 | `loop_depth`, `max_abc_tokens` | `2`, `8192` | 模型循环深度和 ABC 令牌上限。 |
 | `transpose` | `0` | 两个声部、和弦和调性一起移调，范围为 −12 至 +12 个半音。 |
 | `vocals_only` | `false` | 解码后分离人声。 |
 | `save_song` | `true` | 保存本地副本，供 Edit Track 使用。 |
+| `dit_caption` | `plan` | 选择最终音频渲染使用的描述。如果规划器改写了人声或制作要求，选择 `input` 可使用原始描述。生成音乐令牌时仍使用原计划。`input` 需要 `auto` 或 `bundled` 后端。 |
 
 计划（`plan_`）、乐谱（`abc_`）和音乐编码（`music_`）阶段各有独立的 `temperature`、`top_k`、`top_p`、`repetition_penalty` 和 `penalty_window`。建议一次只调整一组。
 
@@ -394,6 +405,11 @@ acemusic ps
 #### ACE Flash Plan
 
 生成新的 ABC 乐谱和 YAML 计划。可单独运行。
+
+内置渲染器（`bundled`）使用计划中的第一个演唱语言代码。如果语言缺失或未知，
+`py3langid` 会忽略段落标签，在本地根据歌词识别语言。手动更新后，请用 ComfyUI
+的 Python 安装 `requirements.txt` 中的依赖。如果未安装分类器，未指定语言时仍使用英语。
+纯音乐使用 `zxx`。
 
 #### ACE Flash Plan Batch
 

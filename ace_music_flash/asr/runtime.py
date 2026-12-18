@@ -301,7 +301,8 @@ def song_times(folder, tokenizer, device, waveform, rate, text, key, progress, c
         from . import model
 
         frames = waveform.shape[-1]
-        edges = [round(t * rate) for t in align.hearing_windows(seconds, notes)]
+        windows = align.hearing_windows(seconds, notes)
+        edges = [round(t * rate) for t in windows]
         count = len(edges) - 1
         clips = [((key, a, b, rate), model.mono_16k(waveform[:, a:b], rate))
                  for a, b in zip(edges, edges[1:])]
@@ -311,8 +312,8 @@ def song_times(folder, tokenizer, device, waveform, rate, text, key, progress, c
         finally:
             if not settings["keep_model_loaded"] or low:
                 unload()
-        texts = [piece["text"] for piece in guide]
         tokens = align.words_of(text)
+        texts = align.vocal_guides(tokens, [piece["text"] for piece in guide], windows, notes)
         matched, _ = align.anchors(tokens, texts)
         if len(matched) >= max(2, len(tokens) / 3):
             parts = align.split(" ".join(tokens), texts)

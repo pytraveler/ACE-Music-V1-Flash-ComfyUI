@@ -86,7 +86,7 @@ workflow, ComfyUI version and console log. Remove private paths and lyrics first
 | Resource | Requirement |
 | --- | --- |
 | Python | 3.10+ in the same environment as ComfyUI |
-| Packages | `requests`, `PyYAML`, `tokenizers`. The pack uses the Torch that runs ComfyUI. |
+| Packages | `requests`, `PyYAML`, `tokenizers`, `numba`, `py3langid`. The pack uses the Torch that runs ComfyUI. |
 | Disk | **6.92 GB** for INT8. Optional downloads depend on the workflow. |
 | Saved songs | Up to 8 GiB for recordings and 128 MiB for playback cache. |
 
@@ -464,6 +464,9 @@ around the replacement so that you can use the new take as a source for **Retake
 
 First use can download the HoppouAI tokenizer and MS2 encoder (1.73 GiB combined) to
 `models/audio_encoders`, plus Qwen3 ForcedAligner and optionally SheetSage2.
+If the word boundaries are uncertain, **Replace word** and short **New words** edits
+retry on isolated vocals. This can download Mel-Band RoFormer. If the second check
+also fails, select a shorter phrase on the waveform and check the original lyrics.
 Set **download** to **off** for local files only. See [NOTICE](NOTICE.md) for model links.
 
 ##### Retake and Notes
@@ -473,18 +476,34 @@ inside the selection.
 
 ##### New words
 
+To add a short word at the start of an imported line, open **13 - Import audio**.
+Click a line with at least two words and type one extra word before it. For example,
+change `Come back tonight` to `You come back tonight`. The word must occur elsewhere
+in the lyrics and there must be a vocal rest before the line.
+
+Leave **Reuse first word from this recording** on. Set **Takes** to 2, click **Add edit**
+and **Render**. Compare the available takes with **As it was**. **Voice from** shows
+the source time. Each take uses the original singing without stretching it or moving
+the following music. The search may download Mel-Band RoFormer, Qwen3-ASR and
+Qwen3-ForcedAligner. With **download** off it uses local files only. If the search
+finds no suitable match or you clear the checkbox, Flash renders the phrase.
+If the line timing is uncertain, select the whole line and the rest before it manually.
+
 For imported songs, change one to four words in one line and leave at least one
 neighbouring word unchanged. Flash preserves the performance around the change.
-This needs a line of 0.8 to 15 seconds and the models used by **Replace word**.
-Other edits re-sing the whole phrase.
+This needs a sung line of 0.8 to 15 seconds and the models used by **Replace word**.
+If the timestamps include a long intro, the editor checks the vocal timing before
+rendering. If needed, select just the sung line on the waveform. After **Render**,
+the highlight shows the audio changed in the selected take.
+Other edits re-sing the whole phrase unless the recorded word fits.
 
 Click the line on the right, type the replacement and use either **Render** button.
 Shift-click extends the edit across neighbouring lines. Keep the line count and rhythm. With
 no selection, ForcedAligner locates the phrase in the original vocal (may download 1.71 GiB).
 For manual timing, select the entire phrase on the waveform (at least 0.8 s). Alt-click
 selects a timed word. **Clear** restores automatic timing. Installed Qwen3-ASR checks phrases
-up to 30 seconds even with **evaluate** off. Listen to the result if recognition cannot
-confirm the change.
+up to 30 seconds even with **evaluate** off. **Check words** means the recognizer could
+not confirm the change. Compare the take with **As it was** before using it.
 
 ##### Style
 
@@ -586,12 +605,13 @@ Generate Song alone leaves downloads enabled on Transcribe or Write Song.
 | `backend` | `auto` | Prefer compatible `native` support, fall back to `bundled`. |
 | `score_mode` | `auto` | Use supplied ABC or write a score. `provided` requires ABC. `none` ignores it. |
 | `steps`, `cfg` | `15`, `1.0` | DiT sampling steps and guidance. |
-| `sampler`, `scheduler` | `ab3`, `simple` | Try `euler`, `heun` or `dpmpp_2m` with `simple`, `normal` or `beta`. Heun uses more model evaluations. Keep the plan and sampler seed fixed to compare renders. |
+| `sampler`, `scheduler` | `ab3`, `simple` | Try `midpoint` with `simple` and 16 steps for the ACE Music v0.3.2 solver settings (32 model calls). Other choices include `euler`, `heun`, `dpmpp_2m` and the `normal` and `beta` schedules. Keep the plan and sampler seed fixed to compare renders. |
 | `sampler_seed` | `-1` | Follow `seed` or set a separate sampler seed. |
 | `loop_depth`, `max_abc_tokens` | `2`, `8192` | Model loop depth and ABC token budget. |
 | `transpose` | `0` | Shift both parts, chords and key by -12 to +12 semitones. |
 | `vocals_only` | `false` | Extract the vocal after decoding. |
 | `save_song` | `true` | Keep a local copy for Edit Track. |
+| `dit_caption` | `plan` | Which description guides the final audio render. Choose `input` to keep your original vocal and production instructions if the planner rewrites them. The LM still uses the same plan for music tokens. Requires `auto` or `bundled`. |
 
 The `plan_`, `abc_` and `music_` controls apply to different stages. Each has its own
 `temperature`, `top_k`, `top_p`, `repetition_penalty` and `penalty_window`. Change one group
@@ -618,6 +638,11 @@ rendering one.
 #### ACE Flash Plan
 
 Write a fresh ABC score and YAML plan. You can run this node on its own.
+
+The bundled renderer follows the first vocal language code in the plan. If it is
+missing or unknown, it uses `py3langid` locally on the words outside section tags.
+After a manual update, reinstall `requirements.txt` in ComfyUI's Python. Without
+the classifier, unspecified vocals still default to English. Instrumentals use `zxx`.
 
 #### ACE Flash Plan Batch
 

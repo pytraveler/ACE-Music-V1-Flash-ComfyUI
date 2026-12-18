@@ -20,12 +20,12 @@ FIELDS = {
     "repetition_penalty": ("FLOAT", 1.0, 2.0, 0.005),
     "penalty_window": ("INT", 0, 100, 1),
 }
-SAMPLERS = ("ab3", "euler", "heun", "dpmpp_2m")
+SAMPLERS = ("ab3", "euler", "heun", "dpmpp_2m", "midpoint")
 SCHEDULERS = ("simple", "normal", "beta")
 DEFAULTS = dict(checkpoint="auto", backend="auto", score_mode="auto", steps=15, cfg=1.0,
                 sampler_seed=-1, download="auto", loop_depth=2, max_abc_tokens=8192,
                 sampler="ab3", scheduler="simple", transpose=0, vocals_only=False,
-                device="auto", low_vram=False, keep_model_loaded=False, save_song=True)
+                device="auto", low_vram=False, keep_model_loaded=False, save_song=True, dit_caption="plan")
 for stage, values in STAGES.items():
     DEFAULTS.update({f"{stage}_{key}": val for key, val in zip(FIELDS, values)})
 

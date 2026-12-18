@@ -135,12 +135,22 @@ def aligned(meta, samples, options, unique_id, edit=None):
                                    samples, meta["rate"], text, meta["id"], progress, interrupted, settings,
                                    meta["seconds"], meta["info"].get("source_language", ""),
                                    songs.vocal_spans(meta["info"], meta["seconds"]))
+        cues = word_cues(times, meta["seconds"])
         if edit is not None:
-            start, end = phrase_span(meta["info"]["lyrics"], edit["lyrics"], times, meta["seconds"])
+            try:
+                start, end = phrase_span(meta["info"]["lyrics"], edit["lyrics"], times, meta["seconds"])
+            except ValueError:
+                from . import pickup
+
+                bounds = edit.get("reuse") and pickup.recovery_span(meta, edit, times, cues)
+                if not bounds:
+                    raise
+                start, end = bounds
+                meta["verify_line"] = True
             edit.update(start=start, end=end)
         if any(getattr(times, "lost", ())) or any(not 0 <= a < b <= meta["seconds"] for _, a, b in times):
             announce(unique_id, [("warn", "Some word times are uncertain. Check them against the recording.")])
-        return word_cues(times, meta["seconds"])
+        return cues
     finally:
         if not settings["keep_model_loaded"]:
             runtime.unload_aligner()
@@ -300,6 +310,8 @@ class EditTrack:
             if words and (align_lyrics or meta["origin"] == songs.IMPORT):
                 songs.set_words(key, words)
             meta["words"] = words
+            if auto and auto.get("reuse"):
+                meta["automatic_line"] = True
         output = key
         candidates = []
         if operations and operations[0]["op"] in retakes.OPS:
@@ -308,6 +320,8 @@ class EditTrack:
             for sound, info, timeline, report in retakes.render(
                     meta, data, operations[0], takes, options, unique_id, evaluate):
                 item = operations[0]
+                if auto and "reused_from" in report:
+                    item["start"] = report["selection_start"]
                 if item["op"] == "words" and "word_start" not in report and (auto or info.get("import_settings")):
                     timeline = (meta["bars"], replacement_cues(words, meta["info"]["lyrics"], item))
                 if operations[1:]:
@@ -318,6 +332,12 @@ class EditTrack:
                 result = songs.save(sound, rate, info, "Edit Track", key, timeline, operations)
                 candidates.append(dict(report, id=result))
             output = retakes.best(candidates)["id"]
+            if all(t.get("confirmed") is False for t in candidates):
+                from .progress import announce
+
+                reason = ("ASR heard the original words in every take." if all(t.get("old_words") == 1 for t in candidates)
+                          else "ASR could not confirm the new words in any take.")
+                announce(unique_id, [("warn", reason + " Listen before using the edit.")])
             _, data = songs.read(output)
         elif operations:
             data, timeline = apply(data, rate, operations, meta["bars"], words)

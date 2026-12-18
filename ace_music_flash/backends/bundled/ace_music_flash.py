@@ -20,6 +20,7 @@ from comfy.cli_args import args
 from comfy.ldm.modules.attention import optimized_attention_for_device
 from comfy.text_encoders.llama import rope_matrix
 from ..kv import cache_state, stage_caches
+from ...conditioning import dit_language, render_caption
 from .qwen35 import Qwen35, Qwen35Config, Qwen35Transformer
 
 
@@ -394,13 +395,8 @@ class AceMusicFlashTextEncoder(nn.Module):
         if not codes:
             raise ValueError("ACE Music Flash ended the music sequence before producing audio codes")
         lyrics = tokens["lyrics"]
-        words = re.sub(r"\[[^\]]*\]", " ", lyrics).strip()
-        language = str(meta.get("language") or "").split(",")[0].strip() if words else "zxx"
-        if words and language.lower() in ("", "unknown", "und", "zxx", "none", "null", "n/a"):
-            language = "en"
-        caption = meta.get("caption")
-        if not isinstance(caption, str) or caption.strip().lower() in ("", "n/a", "none", "null"):
-            caption = tokens["caption"]
+        language = dit_language(meta.get("language"), lyrics)
+        caption = render_caption(tokens["caption"], meta.get("caption"), tokens.get("dit_caption", "plan"))
         meter = str(meta.get("timesignature") or "N/A").replace("time signature", "").strip()
         prompt = (f"# Instruction\n{INSTRUCTION}\n\n# Caption\n{caption}\n\n# Metas\n"
                   f"- bpm: {meta.get('bpm') or 'N/A'}\n- timesignature: {meter}\n- keyscale: {meta.get('keyscale') or 'N/A'}\n"

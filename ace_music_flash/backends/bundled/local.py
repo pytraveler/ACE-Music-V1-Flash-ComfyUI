@@ -7,7 +7,8 @@ from comfy import model_management, supported_models_base, model_detection
 from comfy.model_base import BaseModel, ModelType
 from comfy.latent_formats import LatentFormat
 from comfy.sd import CLIP
-import comfy.sd, comfy.conds, comfy.sample
+import comfy.sd, comfy.conds
+from ..sampling import midpoint, sample_custom
 from . import music_flash,music_flash_decoder,ace_music_flash
 
 def sample_ab3(model, x, sigmas, extra_args=None, callback=None, disable=None):
@@ -179,14 +180,5 @@ def load(path):
 
 
 def sample(model, cond, neg, latent, seed, steps, cfg, sampler="ab3", scheduler="simple"):
-    x = latent["samples"]
-    noise = comfy.sample.prepare_noise(x, seed)
-    sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), scheduler, steps)
-    sampler = comfy.samplers.KSAMPLER(sample_ab3) if sampler == "ab3" else comfy.samplers.sampler_object(sampler)
-    bar = comfy.utils.ProgressBar(len(sigmas) - 1)
-    def progress(step, denoised, current, total):
-        model_management.throw_exception_if_processing_interrupted()
-        bar.update_absolute(step + 1, total)
-    y = comfy.sample.sample_custom(model, noise, cfg, sampler, sigmas, cond, neg, x,
-                                     seed=seed, callback=progress, noise_mask=latent.get("noise_mask"))
-    return dict(latent, samples=y)
+    method = {"ab3": sample_ab3, "midpoint": midpoint}.get(sampler, sampler)
+    return sample_custom(model, cond, neg, latent, seed, steps, cfg, method, scheduler)

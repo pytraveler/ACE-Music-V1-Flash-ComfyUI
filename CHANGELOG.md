@@ -1,5 +1,17 @@
 # Changes
 
+## 0.8.0 - 2026-12-19
+
+- Fixed **Edit Track** changing the audio after a word when its timestamps collapsed. Short edits retry on isolated vocals if the timing is uncertain. Takes where speech recognition cannot confirm the replacement show **Check words**.
+- Fixed single-word edits overwriting a long intro. If the line is too long, the editor checks the vocal timing or asks for a shorter selection. The waveform highlights the actual splice after rendering.
+- **Edit Track > New words** can add one short word before an imported lyric line using the singer's own voice from elsewhere in the recording. Keep **Reuse first word from this recording** checked and set **Takes** to 2 to compare matches. Each take shows the source time. Only the gap before the line changes. If no suitable word fits, Flash renders the phrase as usual.
+- The search checks the vocal onset, pitch, timing and both edges of the word. It can download Mel-Band RoFormer, Qwen3-ASR and Qwen3-ForcedAligner according to **Options > download**. Clear the checkbox to use Flash directly.
+- **ACE Flash Options** adds `midpoint`. Try it with `simple` and 16 steps to match the sampler settings in ACE Music v0.3.2. This takes 32 model calls, twice as many as the default `ab3` at 15 steps.
+- **Options > dit_caption** lets you choose which description guides the final audio render. If the planner changes the voice or adds effects, try `input` to use your original description. The music token prompt stays unchanged. The default is `plan`. Use the `auto` or `bundled` backend for `input`.
+- The **bundled** renderer now detects the vocal language locally when the plan omits it or marks it unknown. It ignores section tags and keeps explicit language codes. This can change the sound of existing songs with an unspecified language, even with the same seed.
+
+For manual updates, install `requirements.txt` using ComfyUI's Python to include `py3langid`. Restart ComfyUI and refresh the browser. Existing workflows keep their sampler and caption defaults.
+
 ## 0.7.1 - 2026-12-18
 
 - **ACE Flash Transcribe** now recovers from `CUFFT_INTERNAL_ERROR` when calculating the spectrogram with **SheetSage2 (BF16)** or **SheetSage2 + MERT2 (FP32)**. It retries in smaller blocks on the GPU. If the same error recurs, it calculates only the spectrogram on the CPU and continues on the selected GPU. The CPU retry can take longer and may change some notes in the score.

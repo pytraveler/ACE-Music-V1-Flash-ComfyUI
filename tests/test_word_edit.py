@@ -95,3 +95,72 @@ def test_only_pinned_weights_are_accepted(tmp_path, monkeypatch):
     assert path.read_bytes() == b"partial"
     monkeypatch.setitem(word.AUX_DIGESTS, model, hashlib.sha256(b"partial").hexdigest())
     assert word.weights(model, {"download": "off"}, None) == path
+
+
+def test_collapsed_word_cannot_borrow_the_next_onset():
+    class Times(list):
+        lost = ()
+
+    line = (0, 7 * word.RATE)
+    lost = Times([("keep", 0, 2), ("me", 6.24, 6.24), ("here", 6.32, 6.6)])
+    repaired = Times([("keep", 0, 2), ("me", 6.16, 6.24), ("here", 6.32, 6.6)])
+    repaired.lost = (0, 1, 0)
+    good = [("keep", 0, 2), ("me", 4, 4.8), ("here", 6.32, 6.6)]
+    assert word.consensus([(0, lost), (0, repaired), (0, good)], line, 1, 2) is None
+    assert word.consensus([(0, lost)] * 3, line, 1, 3) is None
+    assert word.consensus([(0, good), (0, list(repaired))], line, 1, 2) is None
+
+
+def test_timing_keeps_coherent_passes_on_the_local_clock():
+    line = (word.RATE, 7 * word.RATE)
+    wrong = [("keep", 0, 1), ("me", 1, 1.4), ("here", 1.6, 2)]
+    good = [("keep", 0, 2), ("me", 3, 3.8), ("here", 5, 5.6)]
+    reads = [(word.RATE, wrong), (word.RATE, good), (word.RATE - 3840, good)]
+    span, times = word.consensus(reads, line, 1, 2)
+    assert span == (4 * word.RATE - 1920, 6 * word.RATE - 1920)
+    assert times[1] == ("me", 4, 4.8)
+    assert word.consensus(reads, line, 2, 3)[0][1] == line[1]
+
+
+def test_recovered_word_unblocks_stale_neighbour_without_touching_source():
+    words = [[0, 1, "intro"], [1, 6.2, "keep"], [6.2, 6.24, "me"], [6.24, 7, "here"], [7, 8, "outro"]]
+    meta = dict(words=words, seconds=8, info=dict(lyrics="intro\nkeep me here\noutro"))
+    item = dict(start=1, end=7, line_index=1, before="keep me here", after="keep MINO here", change=(1, 2, 2))
+    times = [("keep", 1, 2), ("me", 3, 3.8), ("here", 5, 5.6)]
+    span = (3 * word.RATE, 5 * word.RATE)
+    fixed = word.repair_cues(meta, item, 1, span, times, 1, 2)
+    cues = word.phrase_cues(fixed, item, word.RATE, span, [("MINO", 3, 3.7)])
+    assert cues[2] == [4, 4.7, "MINO"]
+    assert cues[1][1] == 3 and cues[3][0] == 6
+    assert cues[0] == words[0] and cues[-1] == words[-1]
+    assert meta["words"][1][1] == 6.2 and meta["words"][2][2] == "me"
+
+
+def test_isolated_voice_only_when_needed(monkeypatch):
+    torch = pytest.importorskip("torch")
+    from ace_music_flash import generation, vocals_only
+
+    monkeypatch.setattr(generation, "stage", lambda *args: None)
+    source = torch.ones(2, 48000)
+    opts = {"download": "off"}
+    expected = ((24000, 48000), [("keep", 0, .5), ("me", .5, 1)])
+    calls = []
+
+    def separate(audio, settings, uid, progress, path):
+        assert path == "installed" and settings == opts
+        assert torch.equal(audio["waveform"][0], source)
+        calls.append(path)
+        return dict(waveform=-source[None])
+
+    monkeypatch.setattr(word.download, "ensure_vocals", lambda settings, progress: "installed")
+    monkeypatch.setattr(vocals_only, "voice_of", separate)
+    monkeypatch.setattr(word, "timing", lambda audio, *args: expected if audio[0, 0] < 0 else None)
+    args = ((0, 48000), "keep me", 1, opts, "cpu", None, 2)
+    assert word.locate(-source, *args) == expected and not calls
+    assert word.locate(source, *args) == expected and calls == ["installed"]
+    monkeypatch.setattr(word, "timing", lambda *args: expected)
+    assert word.locate(source, *args, verify_vocals=True) == expected
+    assert calls == ["installed", "installed"]
+    monkeypatch.setattr(word, "timing", lambda *args: None)
+    with pytest.raises(ValueError, match="reliably"):
+        word.locate(source, *args)

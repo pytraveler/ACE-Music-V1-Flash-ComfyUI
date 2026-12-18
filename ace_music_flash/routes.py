@@ -408,6 +408,8 @@ def register() -> None:
                 song["lyrics"] = meta["info"].get("lyrics", "")
                 from . import retakes
                 song["local_edit"] = retakes.available(meta)
+                if song["local_edit"] and meta["info"].get("import_settings"):
+                    song["can_reuse"] = True
                 song["caption"] = meta["info"].get("caption", "")
                 if song["local_edit"] or meta.get("origin") == "acemusic":
                     song["score_abc"] = meta["info"].get("score_abc", "")

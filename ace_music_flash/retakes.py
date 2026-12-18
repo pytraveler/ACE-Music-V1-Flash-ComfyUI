@@ -39,6 +39,10 @@ def parameters(item):
         from .word_edit import parameters as word_parameters
 
         return dict(out, **word_parameters(item))
+    if op == "words" and "reuse" in item:
+        if type(item["reuse"]) is not bool:
+            raise ValueError("Choose whether to reuse a sung word.")
+        out["reuse"] = item["reuse"]
     for field in {"words": ("lyrics",), "notes": ("abc",), "style": ("caption",),
                   "continue": ("lyrics",)}.get(op, ()):
         value = item.get(field, "")
@@ -359,7 +363,12 @@ def render(meta, data, item, takes, options, unique_id, evaluate):
     if len(codes) * FRAME != meta["frames"] or any(type(c) is not int or not 0 <= c < 32768 for c in codes):
         raise ValueError("Invalid saved music codes.")
     if item["op"] == "words":
-        from . import word_edit
+        from . import pickup, word_edit
+
+        if item.get("reuse"):
+            recorded = yield from pickup.render(meta, data, item, takes, options, unique_id, evaluate)
+            if recorded:
+                return
 
         short = word_edit.phrase(meta, item)
         if short:

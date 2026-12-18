@@ -1,11 +1,11 @@
 [project]
 name = "ace-music-flash-comfyui"
-version = "0.7.1"
+version = "0.8.0"
 description = "Local ACE Music V1 Flash generation, audio editing, covers, vocal separation, MIDI and GGUF songwriting for ComfyUI. ACE Music https://acemusic.ai"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
-dependencies = ["requests>=2.28", "PyYAML>=6", "tokenizers>=0.20", "numba>=0.60"]
+dependencies = ["requests>=2.28", "PyYAML>=6", "tokenizers>=0.20", "numba>=0.60", "py3langid==0.2.2"]
 
 [project.optional-dependencies]
 writer = ["llama-cpp-python>=0.3"]

@@ -27,7 +27,7 @@ def phrase(meta, item):
     from .transcribe import lyric_lines
 
     info = meta["info"]
-    if not info.get("import_settings") or not 0.8 <= item["end"] - item["start"] <= 15:
+    if not info.get("import_settings") or item["end"] - item["start"] < .8:
         return None
     before, after = (lyric_lines(text) for text in (info["lyrics"], item["lyrics"]))
     changed = [i for i, pair in enumerate(zip(before, after)) if pair[0] != pair[1]]
@@ -38,6 +38,13 @@ def phrase(meta, item):
     start, old, new = retakes.changed_span(left, right)
     if min(old, new) <= start or max(old, new) - start > 4 or (not start and old == len(left)):
         return None
+    wide = item["end"] - item["start"] > 15
+    verify = wide
+    if wide or (line == 0 and item["start"] >= 15 and info.get("source_beats")):
+        notes = songs.vocal_spans(info, meta["seconds"])
+        if wide or (notes and item["start"] < notes[0][0] < item["end"]):
+            item = focus_line(item, notes)
+            verify = True
     caption = info["caption"]
     if caption == "Studio recording":
         caption = (info.get("source_language", "") + " expressive lead vocals, studio recording").strip()
@@ -62,7 +69,19 @@ def phrase(meta, item):
         context = [after[line]]
     return dict(item, before=before[line], after=after[line], change=(start, old, new),
                 line_index=line, local_lyrics="\n".join(context), caption=caption, lead_ms=400,
-                score=bool(info["score_abc"]))
+                score=bool(info["score_abc"]), verify_vocals=verify)
+
+
+def focus_line(item, notes):
+    """Use the same vocal window for a long intro with fresh or cached timings."""
+    start, end = item["start"], item["end"]
+    notes = [(a, b) for a, b in notes if start <= a < end]
+    if len(notes) >= 2:
+        start = max(start, notes[0][0] - .55)
+        end = min(end, notes[-1][1] + .55)
+    if not .8 <= end - start <= 25:
+        raise ValueError("Uncertain word timing. Select the sung line on the waveform without the intro or long rests.")
+    return dict(item, start=start, end=end)
 
 
 def parameters(item):
@@ -150,12 +169,40 @@ def acoustic_context(audio, encoder, device):
         return anchor
 
 
-def timing(audio, line, text, index, opts, device, progress, stop_index=None, cues=None):
+def consensus(readings, line, index, following):
+    """Keep the onset and the return to the original from the same reliable passes."""
+    spans = []
+    for first, times in readings:
+        if any(getattr(times, "lost", ())[index:following + 1]):
+            continue
+        if any(b <= a for _, a, b in times[index:following]):
+            continue
+        start = max(line[0], first + round(times[index][1] * RATE))
+        stop = line[1]
+        if following < len(times):
+            stop = min(stop, first + round(times[following][1] * RATE))
+        if stop - start >= 3840 and first + round(times[following - 1][2] * RATE) > start:
+            spans.append((start, stop, first, times))
+    if len(spans) < 2:
+        return None
+    pairs = [(max(abs(a[0] - b[0]), abs(a[1] - b[1])), i, j)
+             for i, a in enumerate(spans) for j, b in enumerate(spans[:i])]
+    distance, i, j = min(pairs)
+    if distance > RATE * .24:
+        return None
+    if max(pairs)[0] > RATE * .24:
+        spans = [spans[j], spans[i]]
+    start, stop = (round(median(row[k] for row in spans)) for k in (0, 1))
+    _, _, first, times = spans[0]
+    return (start, stop), [(w, first / RATE + a, first / RATE + b) for w, a, b in times]
+
+
+def timing(audio, line, text, index, opts, device, progress, stop_index=None):
     from .asr import runtime
 
     folder = download.ensure_aligner(opts, progress)
     reader = download.aligner_tokenizer(folder, opts, progress)
-    starts, stops = [], []
+    readings = []
     count = len(words_of(text))
     following = index + 1 if stop_index is None else stop_index
     try:
@@ -165,25 +212,38 @@ def timing(audio, line, text, index, opts, device, progress, stop_index=None, cu
             key = hashlib.sha256(x.numpy().tobytes()).hexdigest()
             times = runtime.word_times(folder, reader, device, x, RATE, text, key, progress=progress,
                                        cancelled=interrupted, low_vram=opts["low_vram"])
-            if len(times) != count:
-                continue
-            start = first + round(times[index][1] * RATE)
-            stop = first + round(times[following][1] * RATE) if following < len(times) else line[1]
-            if line[0] - pad <= start < line[1]:
-                starts.append(max(start, line[0]))
-                if stop - start >= 3840:
-                    stops.append(min(line[1], stop))
-                    if cues is not None and not cues:
-                        cues.extend((w, first / RATE + a, first / RATE + b) for w, a, b in times[index:following])
+            if len(times) == count:
+                readings.append((first, times))
     except InterruptedError:
         translate_interrupt()
         raise
     finally:
         if not opts["keep_model_loaded"] or opts["low_vram"]:
             runtime.unload_aligner()
-    if not starts or not stops or median(stops) - median(starts) < 3840:
-        return None
-    return round(median(starts)), round(median(stops))
+    return consensus(readings, line, index, following)
+
+
+def locate(audio, line, text, index, opts, device, progress, following, verify_vocals=False):
+    """Retry an ambiguous mix on the isolated voice, keeping the same sample clock."""
+    import torch
+    from .generation import stage
+    from .vocals_only import voice_of
+
+    if not verify_vocals:
+        found = timing(audio, line, text, index, opts, device, progress, following)
+        if found:
+            return found
+    stage(progress, "Checking word timing on isolated vocals")
+    try:
+        path = download.ensure_vocals(opts, progress)
+    except FileNotFoundError as error:
+        raise ValueError(f"Uncertain word timing. Select a shorter sung line or install the vocal separator. {error}") from error
+    with torch.inference_mode():
+        voice = voice_of(dict(waveform=audio[None], sample_rate=RATE), opts, None, progress, path)
+        found = timing(voice["waveform"][0], line, text, index, opts, device, progress, following)
+    if not found:
+        raise ValueError("Cannot locate the word reliably. Select the sung line and check the original text.")
+    return found
 
 
 def bounds(line, source, donor, lead_ms):
@@ -262,6 +322,37 @@ def updated(meta, item, seed, index):
     return info, (meta["bars"], words)
 
 
+def repair_cues(meta, item, offset, source, times, pos, old_stop):
+    """Correct a misplaced line in the take without changing the saved source or other lines."""
+    from .edit_track import word_cues
+    from .transcribe import lyric_lines
+
+    words = meta["words"]
+    if not words:
+        return meta
+    if "line_index" in item:
+        lines = lyric_lines(meta["info"]["lyrics"])
+        base = sum(len(words_of(row)) for row in lines[:item["line_index"]])
+    else:
+        base = next((i for i, (a, b, _) in enumerate(words) if item["start"] <= (a + b) / 2 < item["end"]), -1)
+    end = base + len(times)
+    if base < 0 or [w for _, _, w in words[base:end]] != words_of(item["before"]):
+        return meta
+    onset = offset + source[0] / RATE
+    if (not item.get("verify_vocals") and abs(words[base + pos][0] - onset) <= .12
+            and words[base + old_stop - 1][1] > onset):
+        return meta
+    left = max(item["start"], words[base - 1][1] if base else 0)
+    right = min(item["end"], words[end][0] if end < len(words) else meta["seconds"])
+    if not left <= onset < right:
+        return meta
+    local = word_cues([(w, offset + a - left, offset + b - left) for w, a, b in times], right - left)
+    if not local:
+        return meta
+    fixed = [[left + a, min(right, left + b), w] for a, b, w in local]
+    return dict(meta, words=words[:base] + fixed + words[end:])
+
+
 def phrase_cues(meta, item, offset, source, cues):
     """Replace only the changed word cues, leaving the neighbouring phrases intact."""
     from .edit_track import replacement_cues, word_cues
@@ -321,9 +412,16 @@ def render(meta, data, item, takes, options, unique_id, evaluate):
         pos = position(item["before"], item["after"])
         old_stop = new_stop = pos + 1
     stage(progress, "Locating original word")
-    source = timing(x, line, item["before"], pos, opts, device, progress, old_stop)
-    if source is None:
-        raise ValueError("Cannot locate the word. Select the whole line and check the original text.")
+    source, times = locate(x, line, item["before"], pos, opts, device, progress, old_stop,
+                           item.get("verify_vocals", False))
+    if item.get("verify_vocals"):
+        if times[-1][2] - times[0][1] > 15:
+            raise ValueError("Uncertain word timing. Select a shorter sung line on the waveform.")
+        if old_stop == len(times):
+            tail = min(line[1], round((times[-1][2] + .6) * RATE))
+            line = (line[0], tail)
+            source = (source[0], tail)
+    meta = repair_cues(meta, item, offset / rate, source, times, pos, old_stop)
     abc = ""
     if imported and item["score"] and meta["frames"] <= WINDOW * RATE:
         score = meta["info"].get("score_abc", "")
@@ -374,8 +472,11 @@ def render(meta, data, item, takes, options, unique_id, evaluate):
             raise RuntimeError("Flash changed tokens outside the requested window.")
         donor = audio["waveform"][0].detach().cpu().float()
         stage(progress, "Checking the sung word")
-        cues = []
-        measured = timing(donor, line, item["after"], pos, opts, device, progress, new_stop, cues)
+        match = timing(donor, line, item["after"], pos, opts, device, progress, new_stop)
+        if match and (abs(match[0][0] - source[0]) > RATE * .4 or
+                      match[0][0] >= source[1] or match[0][1] <= source[0]):
+            match = None
+        measured, cues = match if match else (None, [])
         span = bounds(line, source, measured, item["lead_ms"])
         result, gap, lo, hi = mix(data, rate, offset, x, donor, span)
         metrics = dict(seed=seed, gap_db=gap, word_start=lo / rate, word_end=hi / rate,
@@ -386,7 +487,10 @@ def render(meta, data, item, takes, options, unique_id, evaluate):
                            metrics, notes=evaluate, original=item["before"])
         if item["op"] == "words":
             info = dict(meta["info"], lm_seed=seed, lyrics=item["lyrics"])
-            timeline = (meta["bars"], phrase_cues(meta, item, offset, source, cues))
+            local = cues[pos:new_stop]
+            if not local and old_stop == new_stop:
+                local = [(w, a, b) for w, (_, a, b) in zip(words_of(item["after"])[pos:new_stop], times[pos:old_stop])]
+            timeline = (meta["bars"], phrase_cues(meta, item, offset, source, local))
         else:
             info, timeline = updated(meta, item, seed, pos)
         if imported:

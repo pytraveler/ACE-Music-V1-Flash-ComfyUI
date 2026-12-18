@@ -68,7 +68,7 @@ class Options:
             "loop_depth": ("INT", {"default": 2, "min": 1, "max": 3}),
             "max_abc_tokens": ("INT", {"default": 8192, "min": 1, "max": 8192}),
             "sampler": (list(SAMPLERS), {"default": "ab3", "tooltip":
-                "DiT sampler. AB3 is the Flash default. Heun uses more model evaluations per step."}),
+                "DiT sampler. AB3 is the pack default. Try midpoint with 16 steps and simple for the ACE app preset (32 model calls)."}),
             "scheduler": (list(SCHEDULERS), {"default": "simple", "tooltip":
                 "Noise schedule for the DiT sampler. Use simple to reproduce the original Flash settings."}),
         }
@@ -91,6 +91,9 @@ class Options:
             "Keep auxiliary models between runs. Unload Models releases them."})
         fields["save_song"] = ("BOOLEAN", {"default": DEFAULTS["save_song"], "tooltip":
             "Keep generated audio, score and settings in the local Saved songs library (8 GiB)."})
+        fields["dit_caption"] = (["plan", "input"], {"default": DEFAULTS["dit_caption"], "tooltip":
+            "Description for the final audio render. Input uses your original caption even if the plan "
+            "changed the vocal style. Keeps the music token prompt intact. Requires auto or bundled."})
         return {"required": required, "optional": fields}
 
     def build(self, **values):

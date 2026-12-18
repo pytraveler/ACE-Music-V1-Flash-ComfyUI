@@ -6,6 +6,7 @@ import time
 
 from . import checkpoints
 from .backends.resolve import resolve
+from .conditioning import render_caption
 from .constants import DEFAULTS, FIELDS, SAMPLERS, SCHEDULERS
 from .planning import check_tokens, duration_limit, plan_data, score_plan, validate
 from .progress import NodeProgress, announce
@@ -42,6 +43,12 @@ class Session:
         if opts["sampler"] not in SAMPLERS or opts["scheduler"] not in SCHEDULERS:
             raise ValueError(f"Unsupported Flash sampling settings: {opts['sampler']} / {opts['scheduler']}")
         requested = opts["backend"]
+        if opts["dit_caption"] not in ("plan", "input"):
+            raise ValueError("Unknown DiT caption source")
+        if opts["dit_caption"] == "input":
+            if requested == "native":
+                raise ValueError("Using the input caption for DiT requires backend auto or bundled.")
+            requested = "bundled"
         if opts.get("duration_mode") == "fixed":
             if requested == "native":
                 raise ValueError("Fixed duration requires backend auto or bundled.")
@@ -77,7 +84,7 @@ class Session:
         limit, source = duration_limit(duration, lyrics, abc)
         if opts.get("duration_mode") == "fixed":
             limit = round(limit * 25) / 25
-        check_tokens(self.clip, caption, lyrics, limit, abc, yaml)
+        check_tokens(self.clip, caption, lyrics, limit, abc, yaml, opts["dit_caption"])
         generated = force or (requested == "auto" and not abc.strip())
         cover = bool(abc.strip() and not yaml.strip() and re.search(r"(?m)^Q:", abc))
         if generated or cover:
@@ -125,7 +132,7 @@ class Session:
             abc = move(abc, shift).text
         if abc and (shift or score_abc.strip() or plan["score_source"] == "edited"):
             yaml = score_plan(abc, yaml, cap, limit)
-        check_tokens(self.clip, cap, lyrics, limit, abc, yaml)
+        check_tokens(self.clip, cap, lyrics, limit, abc, yaml, opts["dit_caption"])
         meta = plan_data(yaml)
         tempo = re.search(r"(?m)^Q:\s*(?:1/4\s*=\s*)?(\d+)", abc)
         if tempo and meta.get("bpm") and str(meta["bpm"]) != tempo[1]:
@@ -140,6 +147,7 @@ class Session:
             self.clip, cap, lyrics, limit, seed, use_abc=context is not None and bool(abc), abc=abc,
             plan_mode=mode(opts, yaml),
             loop_depth=opts["loop_depth"], **sampling(opts, "music"),
+            **({"dit_caption": "input"} if opts["dit_caption"] == "input" else {}),
             **({"splice": splice} if splice else {})).result
         resolved = cond[0][1].pop("resolved_plan", "")
         if resolved and not yaml:
@@ -167,7 +175,8 @@ class Session:
         info = dict(plan, format="ace-flash-info/1", score_abc=abc, plan_yaml=yaml or None,
                     model_name=self.name, sampler_seed=sampler_seed, music_seed=(seed + 1) % (2 ** 64),
                     score_source="edited" if score_abc.strip() else plan["score_source"],
-                    effective_caption=(meta.get("caption") or cap) if yaml.strip() else None,
+                    effective_caption=render_caption(cap, meta.get("caption"), opts["dit_caption"])
+                    if yaml.strip() or opts["dit_caption"] == "input" else None,
                     applied_loras=self.adapters, backend_requested=opts["backend"], backend_used=self.backend.name,
                     backend_revision=self.backend.revision, backend_reason=self.backend.reason,
                     comfyui_version=__version__, steps=opts["steps"], cfg=opts["cfg"],

@@ -31,6 +31,12 @@ On 2026-12-16 the bundled loader gained support for selecting ComfyUI samplers
 and noise schedules alongside the existing AB3 implementation.
 On 2026-12-18 the bundled Flash and Qwen encoders gained support for
 device-local KV caches on ComfyUI builds without the managed cache API.
+On 2026-12-18 we added an explicit midpoint sampler and lyric language detection
+to the bundled backend. The reference for the solver settings and language list
+is [ACE Music v0.3.2](https://github.com/ACE-Music/ACE-Music-V1-Flash/tree/v0.3.2/acemusic).
+The language classifier is provided by the separately installed py3langid package.
+The bundled encoder can also use the original caption for the DiT while retaining
+the generated plan for music tokens.
 Local edit tools reuse the YuE2 score and timeline components. Experimental
 LoRA support uses ComfyUI patchers. Check each adapter's license separately.
 Automatic phrase timing for New words can download Qwen3-ForcedAligner.

@@ -205,6 +205,12 @@ def session_key(pcm_hash, session):
     return hashlib.sha256(f"acemusic {pcm_hash} {session}".encode()).hexdigest()
 
 
+def recorded_take_key(pcm_hash, parent, operations):
+    """The same vocal samples can result from different edits, including different seeds."""
+    plan = json.dumps(operations, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(f"recorded {pcm_hash} {parent} {plan}".encode()).hexdigest()
+
+
 def check_space(db, extra):
     used = db.execute("SELECT coalesce(sum(length(sound)+length(CAST(metadata AS BLOB))),0) FROM songs").fetchone()[0]
     if used + extra > DISK_BYTES:
@@ -284,10 +290,15 @@ def save(data, rate, info, origin, parent="", timeline=None, operations=None):
                 check_space(db, len(encoded.encode()) - len(existing[0].encode()))
                 db.execute("UPDATE songs SET metadata=? WHERE id=?", (encoded, key))
                 return key
-            if not session or (previous["origin"] == origin and previous["info"].get("session_id") == session):
+            reused = origin == "Edit Track" and "reused_from" in info.get("assessment", {})
+            if reused and (previous["parent"] != parent or previous["operations"] != operations):
+                meta["pcm_hash"] = key
+                key = meta["id"] = recorded_take_key(key, parent, operations)
+            elif not session or (previous["origin"] == origin and previous["info"].get("session_id") == session):
                 return key
-            meta["pcm_hash"] = key
-            key = meta["id"] = session_key(key, session)
+            else:
+                meta["pcm_hash"] = key
+                key = meta["id"] = session_key(key, session)
             if db.execute("SELECT 1 FROM songs WHERE id=?", (key,)).fetchone():
                 return key
         family = key
@@ -326,7 +337,10 @@ def read(key, audio=True):
     data = np.frombuffer(row[1], dtype="<f4").reshape(channels, frames)
     checksum = digest(data, rate)
     if "pcm_hash" in meta and checksum == meta["pcm_hash"]:
-        checksum = session_key(checksum, meta["info"].get("session_id"))
+        if meta["origin"] == "Edit Track":
+            checksum = recorded_take_key(checksum, meta["parent"], meta["operations"])
+        else:
+            checksum = session_key(checksum, meta["info"].get("session_id"))
     if checksum != key:
         raise ValueError("Saved audio checksum mismatch.")
     return meta, data

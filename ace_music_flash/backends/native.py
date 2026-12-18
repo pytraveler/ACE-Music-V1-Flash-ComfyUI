@@ -47,4 +47,8 @@ def load(path, name):
 def sample(model, cond, negative, latent, seed, steps, cfg, sampler="ab3", scheduler="simple"):
     import nodes
 
+    if sampler == "midpoint":
+        from .sampling import midpoint, sample_custom
+
+        return sample_custom(model, cond, negative, latent, seed, steps, cfg, midpoint, scheduler)
     return nodes.KSampler().sample(model, seed, steps, cfg, sampler, scheduler, cond, negative, latent)[0]

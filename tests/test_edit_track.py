@@ -210,8 +210,8 @@ def test_track_compare_and_apply(tmp_path):
     (scripts / "api.js").write_text("export const api = {};", encoding="ascii")
     for name in ("aceflash_editlist.js", "aceflash_roll.js", "aceflash_songs.js", "aceflash_controls.js"):
         shutil.copyfile(js / name, work / name)
-    (work / "aceflash_retakes.js").write_text(
-        "export const MODES=[], localEdit=null, takeLabel=null;", encoding="ascii")
+    shutil.copyfile(js / "aceflash_retakes.js", work / "aceflash_retakes.js")
+    (work / "aceflash_score.js").write_text("export const openScoreFor=null;", encoding="ascii")
     source = (js / "aceflash_track.js").read_text(encoding="ascii")
     (work / "track.js").write_text(source.replace("buttonRow, confirmed,", "buttonRow,")
                                    + "\nexport {TrackWindow};", encoding="ascii")
@@ -219,6 +219,11 @@ def test_track_compare_and_apply(tmp_path):
         import assert from 'node:assert/strict';
         import {app} from '../../scripts/app.js';
         import {TrackWindow} from './track.js';
+        import {takeLabel} from './aceflash_retakes.js';
+        const kept = {id:'same', seed:7, confirmed:false, words:.9, old_words:1, heard:'old text'};
+        assert.match(takeLabel(kept, 'same'), /^Check words.*ASR heard the original words.*old text/);
+        assert.doesNotMatch(takeLabel(kept, 'same'), /Suggested|90%/);
+        assert.match(takeLabel({...kept, confirmed:true}, 'same'), /^Suggested/);
         const ops = [{op:'retake', start:4, end:7, seed:7}];
         const plan = JSON.stringify({song:'original',items:ops});
         const widgets = [{name:'song_key',value:'original'}, {name:'use_audio',value:true},
@@ -236,6 +241,15 @@ def test_track_compare_and_apply(tmp_path):
             playSong(...args){this.resumed=args}
         });
         t.showTake(true,true);
+        const change = [{op:'words', start:6.78, end:29.24, seed:7, lyrics:'abc'}];
+        widgets[2].value = JSON.stringify({song:'original',items:change});
+        take.operations = change;
+        t.payload.takes = [{id:'first',word_start:9,word_end:10},{id:'second',word_start:23.98,word_end:25.02}];
+        assert.deepEqual(t.madeSpan(), [23.98,25.02]);
+        widgets[2].value = plan;
+        assert.deepEqual(t.madeSpan(), [4,7]);
+        take.operations = ops;
+        t.payload.takes = [];
         assert.deepEqual(t.resumed,[5.5,7,section]);
         assert.equal(t.selection,section);
         assert.equal(t.view.from,3);

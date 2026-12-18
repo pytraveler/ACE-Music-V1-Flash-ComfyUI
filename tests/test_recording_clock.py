@@ -48,8 +48,37 @@ def test_new_words_splices_only_the_changed_middle_of_one_imported_line():
     assert [cue[2] for cue in cues[4:7]] == ["three", "brand", "new"]
     assert word_edit.phrase(meta, dict(op, lyrics=after.replace("begin", "leave"))) is None
     assert word_edit.phrase(meta, dict(op, lyrics=before.replace("old two ", ""))) is None
-    assert word_edit.phrase(meta, dict(op, end=20)) is None
     assert word_edit.phrase(dict(info=dict(info, import_settings=None)), op) is None
+
+
+def test_unrelated_intro_cannot_take_the_first_words():
+    tokens = "this was a dream come true".split()
+    guides = ["I will make you mine", "this is the dream come true"]
+    notes = [(23.47, 23.69), (23.69, 23.91)]
+    cleaned = align.vocal_guides(tokens, guides, [0, 20, 40], notes)
+    assert cleaned == ["", guides[1]]
+    assert align.split(" ".join(tokens), cleaned) == ["", " ".join(tokens)]
+    assert align.vocal_guides(tokens, guides, [0, 20, 40], []) == guides
+    assert align.vocal_guides(tokens, guides, [0, 20, 40], [(7, 9)]) == guides
+    actual = ["this was", "this is a dream come true"]
+    assert align.vocal_guides(tokens, actual, [0, 20, 40], notes) == actual
+
+
+def test_overlong_imported_line_never_regenerates_the_intro(monkeypatch):
+    info = dict(lyrics="this was a dream come true", caption="Studio recording", source_beats=[[0, 1]],
+                score_abc="abc", import_settings={"steps": 16})
+    meta = dict(info=info, seconds=100)
+    op = dict(op="words", lyrics="this was a song come true", seed=7, start=6.78, end=29.24)
+    monkeypatch.setattr(songs, "vocal_spans", lambda *_: [(23.47, 23.69), (28.51, 28.99), (31, 32)])
+    short = word_edit.phrase(meta, op)
+    assert short["start"] == pytest.approx(22.92) and short["end"] == 29.24
+    assert short["change"] == (3, 4, 4) and short["verify_vocals"]
+    assert word_edit.phrase(meta, dict(op, start=22.3)) == short
+    assert op["start"] == 6.78
+    monkeypatch.setattr(songs, "vocal_spans", lambda *_: [])
+    assert word_edit.phrase(meta, op)["verify_vocals"]
+    with pytest.raises(ValueError, match="sung line"):
+        word_edit.phrase(meta, dict(op, end=44))
 
 
 def test_collapsed_timestamp_does_not_shift_subsequent_indexes():

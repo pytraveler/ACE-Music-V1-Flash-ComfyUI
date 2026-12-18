@@ -114,6 +114,7 @@ class TextEncodeAceMusicFlash(IO.ComfyNode):
                                sampling=flash_sampling(widgets, "music", "plan", "abc"), loop_depth=loop_depth)
         if widgets.get("splice"):
             tokens["splice"] = widgets["splice"]
+        tokens["dit_caption"] = widgets.get("dit_caption", "plan")
         conditioning = clip.encode_from_tokens_scheduled(tokens)
         if "resolved_plan" in tokens:
             conditioning[0][1]["resolved_plan"] = tokens["resolved_plan"]

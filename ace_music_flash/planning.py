@@ -3,6 +3,8 @@
 import math
 import re
 
+from .conditioning import dit_language, render_caption
+
 
 def validate(caption, lyrics, duration):
     if not caption.strip():
@@ -61,7 +63,7 @@ def plan_data(text):
     return data
 
 
-def check_tokens(clip, caption, lyrics, duration, abc, plan):
+def check_tokens(clip, caption, lyrics, duration, abc, plan, dit_caption="plan"):
     """Check the same framing as the reference encoder before it slices tokens."""
     meta = plan_data(plan)
     tokens = clip.tokenize(caption, lyrics=lyrics, duration=duration, plan=plan, abc=abc, use_abc=bool(abc))
@@ -75,13 +77,11 @@ def check_tokens(clip, caption, lyrics, duration, abc, plan):
     capacity = clip.cond_stage_model.lm.initial_state.num_embeddings
     if used + max(1, math.floor(duration * 25)) > capacity:
         raise ValueError(f"LM context {capacity} exceeded. Shorten duration or ABC ({used} prefix tokens).")
-    language = str(meta.get("language") or "en").split(",")[0].strip()
-    if not re.sub(r"\[[^\]]*\]", "", lyrics).strip():
-        language = "zxx"
+    language = dit_language(meta.get("language"), lyrics)
     words = f"# Languages\n{language}\n\n# Lyric\n{lyrics}<|endoftext|>\n"
     meter = str(meta.get("timesignature") or "N/A").replace("time signature", "").strip()
     prompt = (f"# Instruction\nGenerate audio semantic tokens based on the given conditions:\n\n"
-              f"# Caption\n{meta.get('caption') or caption}\n\n# Metas\n"
+              f"# Caption\n{render_caption(caption, meta.get('caption'), dit_caption)}\n\n# Metas\n"
               f"- bpm: {meta.get('bpm') or 'N/A'}\n- timesignature: {meter}\n- keyscale: {meta.get('keyscale') or 'N/A'}\n"
               f"- duration: {math.ceil(duration)} seconds\n<|endoftext|>\n")
     for name, value, limit in (("lyrics", words, 2048), ("caption", prompt, 512)):

@@ -943,6 +943,25 @@ class TrackWindow {
         actions.append(add, cancel);
         this.wordTiming = element("div", "aceflash-t-dim");
         box.append(area, actions, this.wordTiming);
+        const draft = this.draft;
+        if (this.payload.song.can_reuse && draft.stop === draft.first + 1) {
+            const row = element("div", "aceflash-t-bar");
+            const reuse = this.choice(row, "Reuse first word from this recording");
+            reuse.checked = draft.reuse ?? true;
+            row.title = "Try the original vocal before Flash. May download Mel-Band RoFormer, Qwen3-ASR and the aligner. Set Takes to 2 to compare.";
+            const words = text => text.toLowerCase().split(/\s+/).map(w => w.replace(/[^\p{L}\p{N}']/gu, "")).filter(Boolean);
+            const before = words(draft.lines[draft.first]);
+            const update = () => {
+                const after = words(area.value);
+                row.hidden = before.length < 2 || after.length !== before.length + 1
+                    || !before.every((w, i) => after[i + 1] === w);
+                draft.reuse = row.hidden ? undefined : reuse.checked;
+            };
+            reuse.onchange = update;
+            area.addEventListener("input", update);
+            update();
+            box.append(row);
+        }
         return box;
     }
 
@@ -1332,6 +1351,13 @@ class TrackWindow {
         const { edits } = nodeList(this.node);
         const last = edits.at(-1);
         if (last?.start == null) return null;
+        const take = this.payload?.take;
+        if (edits.length === 1 && take && sameEdits(edits, take.operations || [])) {
+            const report = this.payload.takes?.find(row => row.id === take.id);
+            if (Number.isFinite(report?.word_start) && report.word_end > report.word_start) {
+                return [report.word_start, report.word_end];
+            }
+        }
         return list.renderedSpan(last, this.edited ? this.current.operations : []);
     }
 

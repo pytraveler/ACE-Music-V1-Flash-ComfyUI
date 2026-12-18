@@ -251,11 +251,24 @@ def test_fixed_duration_validation_before_model_load():
         generation.prepare("piano", "", 120, "", {"backend": "native"}, None, "fixed")
 
 
+def test_dit_caption_is_appended_and_validated_before_loading():
+    from ace_music_flash import generation
+
+    fields = nodes.Options.INPUT_TYPES()["optional"]
+    assert list(fields)[-2:] == ["save_song", "dit_caption"]
+    assert fields["dit_caption"][0] == ["plan", "input"]
+    assert nodes.Options().build()[0]["dit_caption"] == "plan"
+    with pytest.raises(ValueError, match="backend auto or bundled"):
+        generation.Session({"backend": "native", "dit_caption": "input"}, None)
+    with pytest.raises(ValueError, match="caption source"):
+        generation.Session({"dit_caption": "other"}, None)
+
+
 def test_sampling_choices_reach_the_renderer_and_metadata(monkeypatch):
     from ace_music_flash import generation
 
     fields = nodes.Options.INPUT_TYPES()["required"]
-    assert fields["sampler"][0] == ["ab3", "euler", "heun", "dpmpp_2m"]
+    assert fields["sampler"][0] == ["ab3", "euler", "heun", "dpmpp_2m", "midpoint"]
     assert fields["scheduler"][0] == ["simple", "normal", "beta"]
     monkeypatch.setitem(sys.modules, "comfyui_version", SimpleNamespace(__version__="test"))
     zero = SimpleNamespace(zero_out=lambda cond: ("negative",))
@@ -285,6 +298,16 @@ def test_sampling_choices_reach_the_renderer_and_metadata(monkeypatch):
             assert calls[-1][4:] == (7, 15, 1.0, sampler, scheduler)
             assert (info["sampler"], info["scheduler"]) == (sampler, scheduler)
             assert "splice" not in encodes[-1]
+    with monkeypatch.context() as patch:
+        patch.setattr(generation, "plan_data", lambda text: {"caption": "layered vocals"})
+        supplied = dict(plan, plan_yaml="caption: layered vocals")
+        for source, expected in (("plan", "layered vocals"), ("input", "pop")):
+            session.opts = nodes.Options().build(dit_caption=source)[0]
+            info = session.render(supplied)[1]["info"]
+            assert info["effective_caption"] == expected
+            assert info["plan_yaml"] == supplied["plan_yaml"] == encodes[-1]["plan_mode"]["plan"]
+            assert encodes[-1].get("dit_caption", "plan") == source
+    session.opts = nodes.Options().build()[0]
     session.opts["duration_mode"] = "fixed"
     session.render(plan)
     assert encodes[-1]["splice"] == ([], 2, [])

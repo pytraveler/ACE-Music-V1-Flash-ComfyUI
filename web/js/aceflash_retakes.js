@@ -30,6 +30,7 @@ export function localEdit(track, op, lyrics) {
     };
     if (op === "words") {
         item.lyrics = lyrics;
+        if (track.draft?.reuse != null) item.reuse = track.draft.reuse;
         return apply();
     }
     if (op === "retake") return apply();
@@ -156,19 +157,22 @@ export function localEdit(track, op, lyrics) {
 }
 
 export function takeLabel(take, best) {
-    const parts = [take.id === best ? "Suggested" : "Take", "seed " + take.seed,
-        "join " + take.gap_db + " dB"];
+    const check = take.confirmed === false;
+    const parts = [check ? "Check words" : take.id === best ? "Suggested" : "Take"];
+    if (take.reused_from != null) parts.push("Voice from " + take.reused_from.toFixed(2) + " s");
+    else parts.push("seed " + take.seed, "join " + take.gap_db + " dB");
     if (take.word_start != null) {
         parts.push(take.word_start.toFixed(2) + " to " + take.word_end.toFixed(2) + " s");
         if (!take.donor_timed) parts.push("Source timing only");
     }
     for (const name of ["notes","words"]) {
+        if (check && name === "words") continue;
         if (take[name] != null) parts.push(name + " " + Math.round(100 * take[name]) + "%");
     }
     if (take.vocal_notes != null && take.notes == null) parts.push(take.vocal_notes + " vocal notes");
     if (take.bpm) parts.push(take.bpm + " BPM");
-    if (take.confirmed === false) {
-        parts.push("ASR could not confirm the new words.");
+    if (check) {
+        parts.push(take.old_words === 1 ? "ASR heard the original words." : "ASR could not confirm the new words.");
     }
     if (take.heard) parts.push(take.heard);
     return parts.join(" \u00b7 ");

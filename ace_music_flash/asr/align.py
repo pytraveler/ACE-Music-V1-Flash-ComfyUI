@@ -58,6 +58,21 @@ def _guide(sections: list) -> tuple:
     return words, owners
 
 
+def vocal_guides(tokens, sections, edges, notes):
+    """Ignore unmatched intro text when the first scored vocal starts with the opening lyric."""
+    if not tokens or not notes:
+        return sections
+    first = next((i for i, stop in enumerate(edges[1:]) if stop > notes[0][0]), None)
+    if not first or first >= len(sections):
+        return sections
+    lead, _ = _guide(sections[:first])
+    start, _ = _guide([sections[first]])
+    opening = [normal(w) for w in tokens[:4]]
+    if not lead or not start or start[0] != opening[0] or set(lead).intersection(opening):
+        return sections
+    return [""] * first + sections[first:]
+
+
 def _runs(target, guide):
     """Align the whole sequence before choosing a repeated chorus.
 
