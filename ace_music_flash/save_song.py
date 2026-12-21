@@ -9,7 +9,8 @@ from .constants import CATEGORY
 from .generation import check_version
 from .progress import announce
 
-EXTENSIONS = ("flac", "abc", "mid", "txt", "json")
+AUDIO_FORMATS = ("flac", "mp3")
+EXTENSIONS = AUDIO_FORMATS + ("abc", "mid", "txt", "json")
 LOG = logging.getLogger(__name__)
 
 
@@ -52,14 +53,19 @@ def companions(generation_info, score_abc, lyrics, save_abc, save_midi, save_lyr
     return parts, warnings
 
 
-def write_flac(file, wave, rate, metadata):
-    """Encode the same planar input as Save Audio, including ComfyUI workflow metadata."""
+def write_audio(file, wave, rate, metadata, audio_format):
+    """Keep the original sample rate for FLAC and use an MPEG-1 rate for 320 kbps MP3."""
     import av
 
     layout = "mono" if wave.shape[0] == 1 else "stereo"
-    with av.open(file, mode="w", format="flac") as container:
+    with av.open(file, mode="w", format=audio_format) as container:
         container.metadata.update(metadata)
-        stream = container.add_stream("flac", rate=rate, layout=layout)
+        if audio_format == "mp3":
+            target = rate if rate in (32000, 44100, 48000) else 48000
+            stream = container.add_stream("libmp3lame", rate=target, layout=layout)
+            stream.bit_rate = 320000
+        else:
+            stream = container.add_stream("flac", rate=rate, layout=layout)
         frame = av.AudioFrame.from_ndarray(wave.detach().cpu().movedim(0, 1).reshape(1, -1).float().numpy(),
                                            format="flt", layout=layout)
         frame.sample_rate = rate
@@ -68,8 +74,10 @@ def write_flac(file, wave, rate, metadata):
         container.mux(stream.encode(None))
 
 
-def write_take(folder, prefix, counter, wave, rate, metadata, parts):
+def write_take(folder, prefix, counter, wave, rate, metadata, parts, audio_format="flac"):
     """Claim the audio first. Retry collisions and roll back only files created by this call."""
+    if audio_format not in AUDIO_FORMATS:
+        raise ValueError("Choose flac or mp3 for the audio format.")
     while True:
         stem = f"{prefix}_{counter:05}"
         counter += 1
@@ -78,9 +86,11 @@ def write_take(folder, prefix, counter, wave, rate, metadata, parts):
             continue
         created = []
         try:
-            with paths["flac"].open("xb") as file:
-                created.append(paths["flac"])
-                write_flac(file, wave, rate, metadata)
+            with paths[audio_format].open("xb") as file:
+                created.append(paths[audio_format])
+                if any(os.path.lexists(paths[ext]) for ext in AUDIO_FORMATS if ext != audio_format):
+                    raise FileExistsError(stem)
+                write_audio(file, wave, rate, metadata, audio_format)
             for ext, data in parts.items():
                 with paths[ext].open("xb") as file:
                     created.append(paths[ext])
@@ -91,7 +101,7 @@ def write_take(folder, prefix, counter, wave, rate, metadata, parts):
             if isinstance(error, FileExistsError):
                 continue
             raise
-        return paths["flac"].name, counter
+        return paths[audio_format].name, counter
 
 
 class SaveSong:
@@ -100,7 +110,7 @@ class SaveSong:
     OUTPUT_NODE = True
     RETURN_TYPES = ()
     DESCRIPTION = (
-        "Connect audio and generation_info from Generate Song to save a numbered FLAC, score, MIDI, "
+        "Connect audio and generation_info from Generate Song to save a numbered FLAC or MP3, score, MIDI, "
         "lyrics and generation settings together. Optional score_abc and lyrics override the exported text."
     )
 
@@ -116,12 +126,15 @@ class SaveSong:
                 "save_lyrics": ("BOOLEAN", {"default": True}),
                 "save_json": ("BOOLEAN", {"default": True}),
             },
-            "optional": {"generation_info": text, "score_abc": text, "lyrics": text},
+            "optional": {"generation_info": text, "score_abc": text, "lyrics": text,
+                         "audio_format": (list(AUDIO_FORMATS), {"default": "flac", "tooltip":
+                             "Save lossless FLAC or MP3 at 320 kbps. Companion files use the same number."})},
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO", "unique_id": "UNIQUE_ID"},
         }
 
     def save(self, audio, filename_prefix, save_abc=True, save_midi=True, save_lyrics=True, save_json=True,
-             generation_info="", score_abc=None, lyrics=None, prompt=None, extra_pnginfo=None, unique_id=None):
+             generation_info="", score_abc=None, lyrics=None, prompt=None, extra_pnginfo=None, unique_id=None,
+             audio_format="flac"):
         import folder_paths
         from comfy.cli_args import args
 
@@ -145,7 +158,8 @@ class SaveSong:
         results = []
         for index, item in enumerate(wave):
             stem = prefix.replace("%batch_num%", str(index))
-            filename, counter = write_take(folder, stem, counter, item, audio["sample_rate"], metadata, parts)
+            filename, counter = write_take(folder, stem, counter, item, audio["sample_rate"], metadata, parts,
+                                           audio_format)
             results.append(dict(filename=filename, subfolder=subfolder, type="output"))
         for warning in warnings:
             LOG.warning("ACE Flash Save Song: %s", warning)

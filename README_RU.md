@@ -38,6 +38,7 @@ caption + lyrics
 [Write Song]  -- caption, lyrics ----> [Generate Song] -> [Save Audio]
 [Transcribe]  -- score_abc, lyrics --> [Generate Song] -> [Edit Track]
 [Load MIDI]   -- score_abc, lyrics --> [Generate Song] -> [Preview Audio]
+[Load ABC]    -- score_abc ---------> [Generate Song] -> [Save Song]
 
 [Load Audio]  ----------------------> [Vocals Only]   -> [Save Audio]
 ```
@@ -56,6 +57,7 @@ caption + lyrics
   - [ACE Flash Save Song](#ace-flash-save-song)
   - [ACE Flash Write Song](#ace-flash-write-song)
   - [ACE Flash Transcribe](#ace-flash-transcribe)
+  - [ACE Flash Load ABC](#ace-flash-load-abc)
   - [ACE Flash Load MIDI](#ace-flash-load-midi)
   - [ACE Flash Vocals Only](#ace-flash-vocals-only)
   - [ACE Flash Import Audio](#ace-flash-import-audio)
@@ -218,7 +220,8 @@ Generate Song. При стандартном `filename_prefix` первый ду
 позволяют сохранить рядом партитуру ABC (`.abc`), MIDI (`.mid`), слова (`.txt`) и исходные
 параметры генерации (`.json`) с тем же номером.
 
-Нода всегда сохраняет FLAC и пропускает файлы, для которых нет данных. Если партитура
+В `audio_format` выберите **flac** без потерь (по умолчанию) или **mp3** на 320 кбит/с.
+Нода пропускает файлы, для которых нет данных. Если партитура
 обрывается, в MIDI могут попасть только полные группы тактов. Входы `score_abc` и
 `lyrics` позволяют заменить партитуру и слова при экспорте. JSON останется исходным.
 Экспорт работает независимо от библиотеки **Saved songs**.
@@ -344,6 +347,20 @@ Transcribe берёт её длину из пианоролла и добавл�
 Если к `lyrics` подключён провод, **Disconnect & Apply** запросит подтверждение перед
 отключением и сохранением локальной копии. Текст в исходной ноде останется прежним.
 После ручных правок в **Edit lyrics** запустите Transcribe ещё раз для обновления подсказок.
+
+### ACE Flash Load ABC
+
+![ACE Flash Load ABC с партитурой на восемь тактов](docs/load_abc.jpg)
+
+Перетащите на ноду файл `.abc` в UTF-8, сохранённый через **Save Song** или **Save ABC**.
+Можно также нажать **Choose ABC file** или выбрать файл из `ComfyUI/input`. Подключите
+выход `score_abc` к **Generate Song** или **Render Plan**. Слова задаются отдельно.
+Flash использует свой вариант ABC с двумя партиями. Партитуры из других программ
+могут не открыться в нотном редакторе.
+
+После первого запуска нажмите **Edit score**. **Apply** сохранит правки в воркфлоу,
+исходный файл останется цел. **Reset score** вернёт исходные ноты при следующем запуске.
+Если содержимое файла изменится, нода пропустит прежние правки.
 
 ### ACE Flash Load MIDI
 

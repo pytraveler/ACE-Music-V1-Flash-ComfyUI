@@ -37,6 +37,7 @@ You can leave **Options** disconnected. Only example 7 needs a separate service.
 [Write Song]  -- caption, lyrics ----> [Generate Song] -> [Save Audio]
 [Transcribe]  -- score_abc, lyrics --> [Generate Song] -> [Edit Track]
 [Load MIDI]   -- score_abc, lyrics --> [Generate Song] -> [Preview Audio]
+[Load ABC]    -- score_abc ---------> [Generate Song] -> [Save Song]
 
 [Load Audio]  ----------------------> [Vocals Only]   -> [Save Audio]
 ```
@@ -55,6 +56,7 @@ workflow, ComfyUI version and console log. Remove private paths and lyrics first
   - [ACE Flash Save Song](#ace-flash-save-song)
   - [ACE Flash Write Song](#ace-flash-write-song)
   - [ACE Flash Transcribe](#ace-flash-transcribe)
+  - [ACE Flash Load ABC](#ace-flash-load-abc)
   - [ACE Flash Load MIDI](#ace-flash-load-midi)
   - [ACE Flash Vocals Only](#ace-flash-vocals-only)
   - [ACE Flash Import Audio](#ace-flash-import-audio)
@@ -211,9 +213,10 @@ In **12 - Save a song**, connect both `audio` and `generation_info` from the sam
 Generate Song node. With the default `filename_prefix` the first take goes to
 `output/ACE-Flash/Song_00001.flac`. Each take gets its own number. The four switches
 save an ABC score (`.abc`), MIDI (`.mid`), lyrics (`.txt`) and the original generation
-record (`.json`) beside the FLAC with the same number.
+record (`.json`) beside the audio with the same number.
 
-FLAC is always saved. Missing data is skipped. For an unfinished score the MIDI may
+Choose lossless **flac** (default) or **mp3** at 320 kbps with `audio_format`.
+Missing data is skipped. For an unfinished score the MIDI may
 contain only complete groups of bars. Connect `score_abc` or `lyrics` to override the
 corresponding exports without changing the JSON. This export is independent of the
 **Saved songs** library.
@@ -335,6 +338,19 @@ again to send them downstream and update any line timings. **Cancel** discards t
 With a wire on `lyrics`, **Disconnect & Apply** asks before disconnecting it and saving
 your edited copy. The upstream text stays intact. If you change the words in **Edit lyrics**,
 run Transcribe again to refresh the suggestions.
+
+### ACE Flash Load ABC
+
+![ACE Flash Load ABC with an eight-bar score](docs/load_abc.jpg)
+
+Drop a UTF-8 `.abc` file from **Save Song** or **Save ABC** onto the node, click
+**Choose ABC file** or select a file from `ComfyUI/input`. Connect `score_abc` to
+**Generate Song** or **Render Plan**. Supply lyrics separately. Flash uses its own
+two-part ABC notation. Other ABC files may not open in the piano roll.
+
+Run once to use **Edit score**. **Apply** stores changes in the workflow and leaves
+the file intact. **Reset score** restores the file on the next run. Selecting a file
+with different contents makes the node ignore the previous edit.
 
 ### ACE Flash Load MIDI
 

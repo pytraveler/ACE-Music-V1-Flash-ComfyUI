@@ -26,6 +26,7 @@ def check(root, kind):
         "web/js/aceflash_editlist.js", "ace_music_flash/service.py", "web/js/aceflash_service.js",
         "ace_music_flash/backends/bundled/music_flash_decoder.py", "ace_music_flash/backends/native.py",
         "locales/ru/nodeDefs.json", "web/js/aceflash_plan.js", "web/js/aceflash_controls.js",
+        "ace_music_flash/load_abc.py", "ace_music_flash/score_files.py", "web/js/aceflash_save.js", "docs/load_abc.jpg",
         "ace_music_flash/load_midi.py", "ace_music_flash/vendor/yue2_music/abc_tools.py",
         "web/js/vendor/abcjs-LICENSE.md", "web/js/vendor/abcjs-basic-min.cjs",
         *(f"web/js/piano/{pitch}.ogg" for pitch in range(21, 109, 3)),
@@ -76,7 +77,7 @@ def check(root, kind):
         from flash_check.ace_music_flash import paths
 
         paths.user_dir = lambda: folder
-        assert len(module.NODE_CLASS_MAPPINGS) == 17
+        assert len(module.NODE_CLASS_MAPPINGS) == 18
         for node in module.NODE_CLASS_MAPPINGS.values():
             assert node.INPUT_TYPES()["required"]
             assert callable(getattr(node, node.FUNCTION))

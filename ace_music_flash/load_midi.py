@@ -6,7 +6,8 @@ import hashlib
 import logging
 import os
 
-from . import edits, paths, phrasing
+from . import edits, phrasing, score_files
+from .score_files import input_folder
 from .constants import CATEGORY
 from .midi import tracks
 from .progress import NodeProgress, announce, refuse
@@ -17,7 +18,6 @@ EXTENSIONS = (".mid", ".midi", ".kar", ".rmi")
 MODE_CHOICES = ("melody", "full")
 VOCAL_CHOICES = ["auto"] + [str(number) for number in range(1, tracks.TRACK_CHOICES + 1)]
 INSTRUMENT_CHOICES = ["auto", "none"] + VOCAL_CHOICES[1:]
-INPUT_ANNOTATION = " [input]"
 LARGEST = 8 * 1024 * 1024
 """Bytes of MIDI the node reads. A long song is tens of kilobytes; the cap keeps a mislabelled file off the server."""
 
@@ -61,7 +61,6 @@ NO_FILE = (
 )
 CANNOT_READ = "'{name}' could not be read as a MIDI file: {reason}."
 UNREADABLE = "The file could not be read. The ComfyUI console says why."
-OUTSIDE = "'{}' is not a file in ComfyUI's input folder: the node reads a name there, not a path"
 NO_SCORE = "No score could be written from '{name}': {reason}."
 OTHER_FILE_SCORE = (
     "The edited score on this node was made for another file, or for another 'mode' or choice of tracks. "
@@ -73,72 +72,12 @@ OTHER_FILE_LYRICS = (
 )
 
 
-def input_folder() -> str:
-    """ComfyUI's input folder; a ValueError outside ComfyUI, where there is none."""
-    from . import paths
-
-    folder_paths = paths._folder_paths()
-    if folder_paths is None:
-        raise ValueError("there is no ComfyUI input folder to read MIDI files from")
-    return folder_paths.get_input_directory()
-
-
 def midi_files() -> list:
-    """The MIDI files at the top of the input folder, in the order a person reads them."""
-    try:
-        root = input_folder()
-        names = os.listdir(root)
-    except (OSError, ValueError):
-        return []
-    return sorted((name for name in names
-                   if name.lower().endswith(EXTENSIONS) and os.path.isfile(os.path.join(root, name))),
-                  key=str.lower)
-
-
-def _plain_name(name: str) -> bool:
-    """Whether a name stays below the folder it is joined to, told from the text alone.
-
-    Asked before the name is joined or resolved: on Windows resolving a
-    ``\\\\host\\share`` name already reaches out to that host, and a name that
-    is a whole path, a drive or a climb out of the folder is not a file in it
-    whatever is at the end.
-    """
-    if os.path.isabs(name) or paths.is_network_path(name) or os.path.splitdrive(name)[0]:
-        return False
-    if name.startswith(("/", "\\")) or (os.name == "nt" and ":" in name):
-        return False
-    return all(part not in ("", ".", "..") for part in name.replace("\\", "/").split("/"))
+    return score_files.choices(input_folder, EXTENSIONS)
 
 
 def path_of(name) -> str:
-    """Where a chosen file is; a ValueError says why it cannot be the file read.
-
-    Only the input folder is read: a name that is a path of its own or climbs
-    out of it is refused before anything on disk is asked, and a name that
-    resolves outside it -- a link leading elsewhere -- is refused after. The
-    ' [input]' that ComfyUI appends to some uploaded names is taken off. No
-    message names a folder of this machine: they reach the browser too.
-    """
-    name = str(name or "").strip()
-    if name.endswith(INPUT_ANNOTATION):
-        name = name[:-len(INPUT_ANNOTATION)]
-    if not name:
-        raise ValueError(NO_FILE)
-    if not name.lower().endswith(EXTENSIONS):
-        raise ValueError("'{}' is not a MIDI file: the node reads {}".format(name, ", ".join(EXTENSIONS)))
-    if not _plain_name(name):
-        raise ValueError(OUTSIDE.format(name))
-    root = os.path.realpath(input_folder())
-    path = os.path.realpath(os.path.join(root, name))
-    try:
-        inside = os.path.commonpath([root, path]) == root
-    except ValueError:
-        inside = False
-    if not inside:
-        raise ValueError(OUTSIDE.format(name))
-    if not os.path.isfile(path):
-        raise ValueError("'{}' is not in ComfyUI's input folder".format(name))
-    return path
+    return score_files.input_path(name, input_folder, EXTENSIONS, "a MIDI", NO_FILE)
 
 
 def read_midi(name) -> bytes:

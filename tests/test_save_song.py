@@ -39,30 +39,32 @@ def test_no_score_or_incomplete_score():
 
 
 def test_concurrent_takes_do_not_mix_or_replace_existing_files(monkeypatch, tmp_path):
-    monkeypatch.setattr(save_song, "write_flac", lambda file, wave, *_: file.write(wave))
+    monkeypatch.setattr(save_song, "write_audio", lambda file, wave, *_: file.write(wave))
     (tmp_path / "Song_00001.abc").write_bytes(b"existing")
 
     def render(index):
         data = str(index).encode()
-        return save_song.write_take(tmp_path, "Song", 1, data, 48000, {}, {"txt": data})[0]
+        fmt = ("flac", "mp3")[index % 2]
+        return save_song.write_take(tmp_path, "Song", 1, data, 48000, {}, {"txt": data}, fmt)[0]
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         names = list(pool.map(render, range(8)))
-    assert len(set(names)) == 8
+    assert len({name.split(".")[0] for name in names}) == 8
     for i, name in enumerate(names):
         assert (tmp_path / name).read_bytes() == (tmp_path / name).with_suffix(".txt").read_bytes() == str(i).encode()
     assert (tmp_path / "Song_00001.abc").read_bytes() == b"existing"
     assert not (tmp_path / "Song_00001.flac").exists()
 
 
-def test_write_failure_leaves_no_partial_files(monkeypatch, tmp_path):
+@pytest.mark.parametrize("fmt", ["flac", "mp3"])
+def test_write_failure_leaves_no_partial_files(monkeypatch, tmp_path, fmt):
     def fail(file, *args):
         file.write(b"incomplete")
         raise OSError("no space")
 
-    monkeypatch.setattr(save_song, "write_flac", fail)
+    monkeypatch.setattr(save_song, "write_audio", fail)
     with pytest.raises(OSError, match="no space"):
-        save_song.write_take(tmp_path, "Song", 1, None, 48000, {}, {"abc": b"score"})
+        save_song.write_take(tmp_path, "Song", 1, None, 48000, {}, {"abc": b"score"}, fmt)
     assert not list(tmp_path.iterdir())
 
 
@@ -76,10 +78,40 @@ def test_node_batch_and_output_boundary(monkeypatch, tmp_path):
                              get_save_image_path=lambda *args: (tmp_path, "test", 4, "", "test"))
     monkeypatch.setitem(sys.modules, "folder_paths", folder)
     monkeypatch.setitem(sys.modules, "comfy.cli_args", SimpleNamespace(args=SimpleNamespace(disable_metadata=True)))
-    monkeypatch.setattr(save_song, "write_flac", lambda file, wave, *_: file.write(wave))
+    monkeypatch.setattr(save_song, "write_audio", lambda file, wave, *_: file.write(wave))
     save = save_song.SaveSong().save
     with pytest.raises(ValueError, match="output"):
         save(audio, "../outside")
     out = save(audio, "test", False, False, True, False, lyrics="hello")
     assert [a["filename"] for a in out["ui"]["audio"]] == ["test_00004.flac", "test_00005.flac"]
     assert sorted(p.suffix for p in tmp_path.iterdir()) == [".flac", ".flac", ".txt", ".txt"]
+    out = save(audio, "test", False, False, False, False, audio_format="mp3")
+    assert [a["filename"] for a in out["ui"]["audio"]] == ["test_00006.mp3", "test_00007.mp3"]
+    with pytest.raises(ValueError, match="flac or mp3"):
+        save(audio, "test", audio_format="txt")
+
+
+def test_format_is_an_optional_last_widget():
+    spec = save_song.SaveSong.INPUT_TYPES()
+    assert list(spec["required"]) == ["audio", "filename_prefix", "save_abc", "save_midi", "save_lyrics", "save_json"]
+    assert list(spec["optional"])[-1] == "audio_format"
+    formats, settings = spec["optional"]["audio_format"]
+    assert formats == ["flac", "mp3"] and settings["default"] == "flac"
+
+
+@pytest.mark.parametrize("fmt,channels,rate", [("flac", 2, 48000), ("mp3", 2, 48000), ("mp3", 1, 44100),
+                                               ("mp3", 1, 24000)])
+def test_audio_round_trip(tmp_path, fmt, channels, rate):
+    av = pytest.importorskip("av")
+    torch = pytest.importorskip("torch")
+    wave = torch.sin(torch.arange(rate) * (440 * 6.283185 / rate)).repeat(channels, 1) * 0.4
+    metadata = dict(workflow='{"nodes":[]}', prompt='{"1":{}}')
+    name, _ = save_song.write_take(tmp_path, "Test", 1, wave, rate, metadata, {"abc": b"score"}, fmt)
+    assert name == "Test_00001." + fmt and (tmp_path / "Test_00001.abc").read_bytes() == b"score"
+    with av.open(str(tmp_path / name)) as container:
+        stream = container.streams.audio[0]
+        assert stream.channels == channels and container.format.name == fmt
+        assert metadata.items() <= container.metadata.items()
+        if fmt == "mp3":
+            assert stream.bit_rate == 320000
+        assert sum(frame.samples for frame in container.decode(audio=0)) == stream.rate

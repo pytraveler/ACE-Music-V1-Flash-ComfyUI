@@ -33,6 +33,7 @@ caption + lyrics
 [Write Song]  -- caption, lyrics ----> [Generate Song] -> [Save Audio]
 [Transcribe]  -- score_abc, lyrics --> [Generate Song] -> [Edit Track]
 [Load MIDI]   -- score_abc, lyrics --> [Generate Song] -> [Preview Audio]
+[Load ABC]    -- score_abc ---------> [Generate Song] -> [Save Song]
 
 [Load Audio]  ----------------------> [Vocals Only]   -> [Save Audio]
 ```
@@ -49,6 +50,7 @@ caption + lyrics
   - [ACE Flash Save Song](#ace-flash-save-song)
   - [ACE Flash Write Song](#ace-flash-write-song)
   - [ACE Flash Transcribe](#ace-flash-transcribe)
+  - [ACE Flash Load ABC](#ace-flash-load-abc)
   - [ACE Flash Load MIDI](#ace-flash-load-midi)
   - [ACE Flash Vocals Only](#ace-flash-vocals-only)
   - [ACE Flash Import Audio](#ace-flash-import-audio)
@@ -172,7 +174,7 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 
 在 **12 - Save a song** 中，连接同一个 Generate Song 节点的 `audio` 和 `generation_info`。使用默认的 `filename_prefix` 时，第一首保存为 `output/ACE-Flash/Song_00001.flac`。每个版本都有独立编号。四个开关分别控制是否在同一目录下用相同编号保存 ABC 乐谱（`.abc`）、MIDI（`.mid`）、歌词（`.txt`）和原始生成参数（`.json`）。
 
-始终保存 FLAC，缺少数据的文件会跳过。如果乐谱中途截断，MIDI 可能只包含完整的小节组。连接 `score_abc` 或 `lyrics` 可替换导出的乐谱或歌词，原始 JSON 保持不变。此导出功能独立于 **Saved songs** 曲库。
+在 `audio_format` 中可选择无损 **flac**（默认）或 320 kbps 的 **mp3**。缺少数据的文件会跳过。如果乐谱中途截断，MIDI 可能只包含完整的小节组。连接 `score_abc` 或 `lyrics` 可替换导出的乐谱或歌词，原始 JSON 保持不变。此导出功能独立于 **Saved songs** 曲库。
 
 ### ACE Flash Write Song
 
@@ -232,6 +234,14 @@ Transcribe 的 `score_model` 默认使用合并的 BF16 权重。选择 **SheetS
 点击 **Review** 并选择高亮的词。红色、黄色和蓝色分别表示模型认为该词有误的把握为高、中、低。模型也可能判断错误。每个词最多提供六个替换建议，模型认为最可能的排在前面。可以保留原词、选择建议或输入自己的版本。改动会显示为绿色，仅影响当前选中的位置。点击 **Apply** 将歌词保存到当前节点，并关联到本次录音。再次运行节点后，修改才会传给下游节点，并在启用 `align_lyrics` 时更新行时间。点击 **Cancel** 可放弃修改。
 
 如果 `lyrics` 已连接其他节点，**Disconnect & Apply** 会先请求确认，再断开连线并保存编辑后的副本。上游文本保持不变。在 **Edit lyrics** 中手动修改后，请重新运行 Transcribe 刷新建议。
+
+### ACE Flash Load ABC
+
+![ACE Flash Load ABC 已加载八小节乐谱](docs/load_abc.jpg)
+
+将 **Save Song** 或 **Save ABC** 导出的 UTF-8 `.abc` 文件拖入节点，点击 **Choose ABC file** 上传，或从 `ComfyUI/input` 中选择。把 `score_abc` 输出连接到 **Generate Song** 或 **Render Plan**。歌词需单独提供。Flash 使用双声部 ABC 格式，其他软件生成的 ABC 文件可能无法在钢琴卷帘中打开。
+
+首次运行后点击 **Edit score** 即可编辑音符。**Apply** 把修改保存在工作流中，原文件保持不变。点击 **Reset score** 后，下次运行将恢复原始乐谱。文件内容变化时，节点会忽略之前的修改。
 
 ### ACE Flash Load MIDI
 

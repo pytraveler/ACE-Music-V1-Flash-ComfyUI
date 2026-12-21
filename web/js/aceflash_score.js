@@ -1,4 +1,5 @@
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
 import {
     ask, buttonRow, confirmed, element, frame, graphChanged, installStyle, onTop, panelWidget,
     setWidgetValue, showWidget, sourceOf, warned, widgetNamed,
@@ -20,6 +21,7 @@ const RENDER = "AceFlashRenderPlan";
 const GENERATE = "AceFlashGenerateSong";
 const TRANSCRIBE = "AceFlashTranscribe";
 const LOAD_MIDI = "AceFlashLoadMidi";
+const LOAD_ABC = "AceFlashLoadAbc";
 const PLAN_NODES = ["AceFlashPlan", "AceFlashSelectPlan"];
 const SELECT = "AceFlashSelectPlan";
 const BATCH = "AceFlashPlanBatch";
@@ -264,6 +266,15 @@ const SOURCE_WORDS = {
         resetTooltip: RESET_TOOLTIP_MIDI,
     },
 };
+SOURCE_WORDS[LOAD_ABC] = {
+    ...SOURCE_WORDS[LOAD_MIDI],
+    title: "ACE Flash Load ABC",
+    backTitle: "Discard edits and restore the ABC score from the last run.",
+    made: "Loaded from the ABC file. Edit score to change notes.",
+    other: "These edits belong to another file. Using the selected ABC file.",
+    pending: "These edits belong to another file. The next run uses the selected ABC file.",
+    note: "Apply stores your edits in the workflow. The ABC file on disk stays unchanged.",
+};
 
 const LIMIT_TOOLTIP = "The duration input sets an upper limit. Raise it to include later bars.";
 const LIMIT_AUTO_TOOLTIP = "Automatic duration is estimated from the supplied score or lyrics.";
@@ -496,7 +507,7 @@ function isLoadMidi(node) {
 }
 
 function sourceWords(node) {
-    return isTranscribe(node) ? SOURCE_WORDS[TRANSCRIBE] : isLoadMidi(node) ? SOURCE_WORDS[LOAD_MIDI] : null;
+    return SOURCE_WORDS[node?.comfyClass] ?? SOURCE_WORDS[node?.type] ?? null;
 }
 
 function isOwn(node) {
@@ -4024,6 +4035,13 @@ function fillScoreSummary(node, holder) {
         return;
     }
     if (node.__aceflashScoreButton) node.__aceflashScoreButton.disabled = false;
+    if (isNodeOf(node, LOAD_ABC) && (!node.properties?.aceflash_source?.abc
+        || node.properties.aceflash_source.abc !== widgetNamed(node, "abc")?.value)) {
+        row(strong("Choose an ABC file and run once"));
+        row(dim("Then use Edit score to change notes."));
+        if (node.__aceflashScoreButton) node.__aceflashScoreButton.disabled = true;
+        return;
+    }
     const origin = scoreSource(node)?.node ?? null;
     const planScore = origin?.__aceflashScore || null;
     const planWords = origin ? wordsWanted(origin) : null;
@@ -4155,7 +4173,8 @@ function installScoreEditor(node) {
         node.__aceflashScoreButton = edit;
         node.__aceflashResetButton = reset;
         panelWidget(node, SCORE_SUMMARY, summary, () => (node.__aceflashScoreRows > 2 ? SUMMARY_H : SONG_SUMMARY_H));
-        const watched = isLoadMidi(node) ? [MODE, VOCAL_TRACK, INSTRUMENT_TRACK] : [isTranscribe(node) ? MODE : LYRICS];
+        const watched = isLoadMidi(node) ? [MODE, VOCAL_TRACK, INSTRUMENT_TRACK]
+            : [isTranscribe(node) ? MODE : isNodeOf(node, LOAD_ABC) ? "abc" : LYRICS];
         for (const name of watched) repaintOnChange(node, name);
         queueMicrotask(() => {
             try {
@@ -4217,10 +4236,25 @@ function watchForLimits(nodeType, name) {
 
 app.registerExtension({
     name: "aceflash.score_editor",
+    setup() {
+        api.addEventListener("executed", ({ detail }) => {
+            const output = detail?.output;
+            const file = output?.aceflash_abc_file?.[0];
+            if (!file || !detail.workflow_id) return;
+            queueMicrotask(() => {
+                const graph = app.graph?.rootGraph;
+                if (graph?.id !== detail.workflow_id) return;
+                const node = graph.getNodeById(detail.node);
+                if (!isNodeOf(node, LOAD_ABC) || file !== widgetNamed(node, "abc")?.value) return;
+                const saved = node.properties?.aceflash_source;
+                if (saved?.abc !== file || saved?.words !== output[WORDS_UI]?.[0]) node.onExecuted?.(output);
+            });
+        });
+    },
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if ([GENERATE, ...PLAN_NODES, BATCH].includes(nodeData.name)) watchForLimits(nodeType, MAX_SECONDS);
         const plan = PLAN_NODES.includes(nodeData.name);
-        const own = [GENERATE, TRANSCRIBE, LOAD_MIDI].includes(nodeData.name);
+        const own = [GENERATE, TRANSCRIBE, LOAD_MIDI, LOAD_ABC].includes(nodeData.name);
         if (plan || own) {
             const configure = nodeType.prototype.onConfigure;
             nodeType.prototype.onConfigure = function () {
@@ -4248,6 +4282,7 @@ app.registerExtension({
                 if (typeof score === "string") {
                     this.__aceflashScore = score;
                     this.properties.aceflash_source = { score, words, auto, sung, track, marks,
+                        abc: message?.aceflash_abc_file?.[0],
                         lyrics: message?.aceflash_lyrics?.[0], yaml: message?.aceflash_yaml?.[0] };
                 }
                 if (isTranscribe(this) && typeof track === "string" && typeof score !== "string") {

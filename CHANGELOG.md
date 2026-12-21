@@ -1,5 +1,12 @@
 # Changes
 
+## 0.9.0 - 2026-12-21
+
+- **Save Song** adds `audio_format`. Choose lossless FLAC (the default) or 320 kbps MP3. The audio, ABC, MIDI, lyrics and JSON share one take number. You can listen to the result on the node in supported ComfyUI versions. Try example **12 - Save a song**.
+- **Load ABC** opens a UTF-8 `.abc` file from **Save Song** or the score editor. Drop it on the node and connect `score_abc` to **Generate Song** or **Render Plan**. Run once to edit notes. Edits stay in the workflow and the original file stays intact.
+
+Thanks for the suggestions in [#6](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/6). Updating from 0.8.0 requires no new dependencies. Restart ComfyUI and refresh the browser. Existing workflows keep saving FLAC.
+
 ## 0.8.0 - 2026-12-19
 
 - Fixed **Edit Track** changing the audio after a word when its timestamps collapsed. Short edits retry on isolated vocals if the timing is uncertain. Takes where speech recognition cannot confirm the replacement show **Check words**.

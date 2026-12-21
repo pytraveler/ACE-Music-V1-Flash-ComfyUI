@@ -404,6 +404,14 @@
       "lyrics": {"name": "Текст песни"}
     }
   },
+  "AceFlashLoadAbc": {
+    "display_name": "ACE Flash · Загрузить ABC",
+    "inputs": {
+      "abc": {"name": "Файл ABC"},
+      "score_abc": {"name": "Правка партитуры"}
+    },
+    "outputs": {"0": {"name": "Партитура ABC"}}
+  },
   "AceFlashSaveSong": {
     "display_name": "ACE Flash · Сохранить песню",
     "inputs": {
@@ -424,6 +432,10 @@
       },
       "save_json": {
         "name": "Параметры JSON"
+      },
+      "audio_format": {
+        "name": "Формат аудио",
+        "tooltip": "FLAC без потерь или MP3 на 320 кбит/с. Все файлы дубля получают один номер."
       },
       "generation_info": {
         "name": "Данные генерации"

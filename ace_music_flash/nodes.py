@@ -8,6 +8,7 @@ from .import_audio import ImportAudio
 from .service import Service
 from .save_song import SaveSong
 from .adapters import LoRA
+from .load_abc import LoadAbc
 from .load_midi import LoadMidi
 from .transcribe import Transcribe
 from .vocals_only import VocalsOnly
@@ -267,11 +268,11 @@ class GenerationInfo:
 
 
 NODES = (GenerateSong, Options, Plan, PlanBatch, SelectPlan, RenderPlan, DecodeLatents, GenerationInfo, WriteSong, LoadMidi,
-         Transcribe, VocalsOnly, EditTrack, Service, LoRA, SaveSong, ImportAudio)
+         Transcribe, VocalsOnly, EditTrack, Service, LoRA, SaveSong, ImportAudio, LoadAbc)
 NODE_CLASS_MAPPINGS = {"AceFlash" + cls.__name__: cls for cls in NODES}
 NODE_DISPLAY_NAME_MAPPINGS = dict(zip(NODE_CLASS_MAPPINGS, (
     "ACE Flash Generate Song", "ACE Flash Options", "ACE Flash Plan", "ACE Flash Plan Batch",
     "ACE Flash Select Plan", "ACE Flash Render Plan", "ACE Flash Decode Latents", "ACE Flash Generation Info",
     "ACE Flash Write Song", "ACE Flash Load MIDI", "ACE Flash Transcribe", "ACE Flash Vocals Only", "ACE Flash Edit Track",
-    "ACE Flash Service", "ACE Flash LoRA", "ACE Flash Save Song", "ACE Flash Import Audio",
+    "ACE Flash Service", "ACE Flash LoRA", "ACE Flash Save Song", "ACE Flash Import Audio", "ACE Flash Load ABC",
 )))

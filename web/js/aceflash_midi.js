@@ -1,9 +1,11 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { ask, buttonRow, element, graphChanged, installStyle, panelWidget, widgetNamed } from "./aceflash_controls.js";
+import { ask, buttonRow, element, graphChanged, installStyle, panelWidget, warned, widgetNamed } from "./aceflash_controls.js";
 import * as roll from "./aceflash_roll.js";
 
 const LOAD_MIDI = "AceFlashLoadMidi";
+const LOAD_ABC = "AceFlashLoadAbc";
+const ABC = "abc";
 const MIDI = "midi";
 const MODE = "mode";
 const VOCAL = "vocal_track";
@@ -115,7 +117,7 @@ function describe(node) {
 }
 
 function choose(node, name) {
-    const widget = widgetNamed(node, MIDI);
+    const widget = widgetNamed(node, isLoadMidi(node) ? MIDI : ABC);
     if (!widget) return;
     const values = widget.options?.values;
     if (Array.isArray(values) && !values.includes(name)) {
@@ -125,17 +127,24 @@ function choose(node, name) {
     widget.value = name;
     widget.callback?.(name);
     graphChanged();
-    describe(node);
+    node.setDirtyCanvas?.(true, true);
+}
+
+function accepts(node, name) {
+    return isLoadMidi(node) ? roll.isMidiFile(name) : /\.abc$/i.test(name);
 }
 
 async function upload(node, file) {
-    if (!roll.isMidiFile(file?.name)) {
-        paint(node, { error: "'" + (file?.name || "") + "' is not a MIDI file: choose a .mid, .midi, .kar or .rmi file.",
-            parts: [] });
+    const midi = isLoadMidi(node);
+    const failed = (error) => midi ? paint(node, { error, parts: [] }) : warned(error, { title: "ACE Flash Load ABC" });
+    if (!accepts(node, file?.name)) {
+        failed(midi ? "Choose a .mid, .midi, .kar or .rmi file." : "Choose a .abc file.");
         return false;
     }
-    node.__aceflashMidiAsked = (node.__aceflashMidiAsked || 0) + 1;
-    paint(node, { message: "Uploading " + file.name + "\u2026", parts: [] });
+    if (midi) {
+        node.__aceflashMidiAsked = (node.__aceflashMidiAsked || 0) + 1;
+        paint(node, { message: "Uploading " + file.name + "\u2026", parts: [] });
+    }
     try {
         const form = new FormData();
         form.append("image", file, file.name);
@@ -146,7 +155,7 @@ async function upload(node, file) {
         choose(node, answer.subfolder ? answer.subfolder + "/" + answer.name : answer.name);
         return true;
     } catch (error) {
-        paint(node, { error: "The file could not be uploaded: " + (error?.message || error), parts: [] });
+        failed("The file could not be uploaded: " + (error?.message || error));
         return false;
     }
 }
@@ -154,8 +163,9 @@ async function upload(node, file) {
 function pickFile(node) {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = roll.MIDI_EXTENSIONS.join(",");
+    input.accept = isLoadMidi(node) ? roll.MIDI_EXTENSIONS.join(",") : ".abc";
     input.style.display = "none";
+    input.addEventListener("cancel", () => input.remove());
     input.addEventListener("change", () => {
         const file = input.files?.[0];
         input.remove();
@@ -187,7 +197,14 @@ function watch(node, name) {
     widget.__aceflashMidiWatch = true;
 }
 
-function install(node) {
+function install(node, midi) {
+    if (!midi) {
+        buttonRow(node, "aceflash_abc_buttons", [
+            { label: "Choose ABC file\u2026", tooltip: "Upload an ABC score or drop it on this node.",
+                onClick: () => pickFile(node) },
+        ]);
+        return;
+    }
     installStyle(STYLE_ID, STYLE);
     const { widget: buttons } = buttonRow(node, BUTTONS, [
         { label: CHOOSE_LABEL, tooltip: CHOOSE_TOOLTIP, onClick: () => pickFile(node) },
@@ -204,19 +221,38 @@ function install(node) {
 app.registerExtension({
     name: "aceflash.load_midi",
     async beforeRegisterNodeDef(nodeType, nodeData) {
-        if (nodeData.name !== LOAD_MIDI) return;
+        const midi = nodeData.name === LOAD_MIDI;
+        if (!midi && nodeData.name !== LOAD_ABC) return;
 
         const onNodeCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function () {
             const result = onNodeCreated?.apply(this, arguments);
             try {
-                install(this);
+                install(this, midi);
             } catch (error) {
-                console.error("[ACE Flash] the MIDI list could not be added to this node:", error);
+                console.error("[ACE Flash] the file picker could not be added to this node:", error);
             }
             return result;
         };
 
+        const onDragOver = nodeType.prototype.onDragOver;
+        nodeType.prototype.onDragOver = function (event) {
+            const items = Array.from(event?.dataTransfer?.items || []);
+            if (items.some((item) => item.kind === "file")) return true;
+            return onDragOver?.apply(this, arguments) ?? false;
+        };
+
+        const onDragDrop = nodeType.prototype.onDragDrop;
+        nodeType.prototype.onDragDrop = function (event) {
+            const file = Array.from(event?.dataTransfer?.files || []).find((item) => accepts(this, item.name));
+            if (file) {
+                upload(this, file);
+                return true;
+            }
+            return onDragDrop?.apply(this, arguments) ?? false;
+        };
+
+        if (!midi) return;
         const onConfigure = nodeType.prototype.onConfigure;
         nodeType.prototype.onConfigure = function () {
             const result = onConfigure?.apply(this, arguments);
@@ -234,23 +270,6 @@ app.registerExtension({
                 paint(this, { parts: listed.parts || [], facts: listed.facts });
             }
             return result;
-        };
-
-        const onDragOver = nodeType.prototype.onDragOver;
-        nodeType.prototype.onDragOver = function (event) {
-            const items = Array.from(event?.dataTransfer?.items || []);
-            if (items.some((item) => item.kind === "file")) return true;
-            return onDragOver?.apply(this, arguments) ?? false;
-        };
-
-        const onDragDrop = nodeType.prototype.onDragDrop;
-        nodeType.prototype.onDragDrop = function (event) {
-            const file = Array.from(event?.dataTransfer?.files || []).find((item) => roll.isMidiFile(item.name));
-            if (file) {
-                upload(this, file);
-                return true;
-            }
-            return onDragDrop?.apply(this, arguments) ?? false;
         };
     },
 });
