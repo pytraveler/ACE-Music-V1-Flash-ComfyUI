@@ -307,6 +307,10 @@ def test_sampling_choices_reach_the_renderer_and_metadata(monkeypatch):
             assert info["effective_caption"] == expected
             assert info["plan_yaml"] == supplied["plan_yaml"] == encodes[-1]["plan_mode"]["plan"]
             assert encodes[-1].get("dit_caption", "plan") == source
+    with monkeypatch.context() as patch:
+        patch.setattr(generation, "plan_data", lambda text: {})
+        info = session.render(plan, score_abc="Q:3/8=140", plan_yaml="bpm: 75")[1]["info"]
+        assert info["plan_yaml"] == "bpm: 75"
     session.opts = nodes.Options().build()[0]
     session.opts["duration_mode"] = "fixed"
     session.render(plan)
@@ -330,7 +334,7 @@ def test_schemas_and_metadata(folder):
     fields = {**spec["required"], **spec["optional"]}
     defaults = {k: v[1]["default"] if len(v) > 1 else v[0][0] for k, v in fields.items()}
     assert defaults == DEFAULTS == nodes.Options().build()[0]
-    assert len(nodes.NODE_CLASS_MAPPINGS) == 18
+    assert len(nodes.NODE_CLASS_MAPPINGS) == 19
     info = dict(format="ace-flash-info/1", lm_seed=0, sampler_seed=2**53-1, steps=15,
                 lyrics="test", caption="cap", model_name="flash", score_abc="abc", plan_yaml=None)
     out = nodes.GenerationInfo().parse(json.dumps(info))
@@ -428,6 +432,11 @@ def test_cover_synchronizes_the_generated_plan_but_keeps_user_yaml(monkeypatch):
             assert planning.plan_data(plan["plan_yaml"]) == dict(
                 bpm=104, timesignature=3, duration=28, caption="swing", language="ru", keyscale="C minor")
     assert calls == [1]
+    session.ops.AceMusicFlashGenerateABC.execute = lambda *a, **k: SimpleNamespace(
+        result=(score, k["plan_mode"].get("plan", "bpm: 75")))
+    for supplied in ["", "bpm: 88"]:
+        plan = session.plan("folk", "", 28, 1, "", supplied, force=True)
+        assert planning.plan_data(plan["plan_yaml"])["bpm"] == (88 if supplied else 104)
     session.opts["duration_mode"] = "fixed"
     plan = session.plan("folk", "", 119.99, 1, score, "")
     assert plan["duration"] == 120

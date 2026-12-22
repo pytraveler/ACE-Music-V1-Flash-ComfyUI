@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from threading import Lock
 
 from .constants import CATEGORY
 from .generation import check_version
@@ -12,6 +13,7 @@ from .progress import announce
 AUDIO_FORMATS = ("flac", "mp3")
 EXTENSIONS = AUDIO_FORMATS + ("abc", "mid", "txt", "json")
 LOG = logging.getLogger(__name__)
+TAKE_LOCK = Lock()
 
 
 def companions(generation_info, score_abc, lyrics, save_abc, save_midi, save_lyrics, save_json):
@@ -53,10 +55,27 @@ def companions(generation_info, score_abc, lyrics, save_abc, save_midi, save_lyr
     return parts, warnings
 
 
-def write_audio(file, wave, rate, metadata, audio_format):
+def protected_wave(wave):
+    """Lower only over-range takes, with a single gain for every channel."""
+    import math
+
+    peak = float(wave.abs().amax())
+    if not math.isfinite(peak):
+        raise ValueError("Cannot export non-finite audio.")
+    if peak <= 1.0:
+        return wave
+    gain = 0.99 / peak
+    LOG.info("ACE Flash Save Song reduced this take by %.2f dB before encoding.", -20 * math.log10(gain))
+    return wave * gain
+
+
+def write_audio(file, wave, rate, metadata, audio_format, protect_peaks=True):
     """Keep the original sample rate for FLAC and use an MPEG-1 rate for 320 kbps MP3."""
     import av
 
+    wave = wave.detach().cpu().float()
+    if protect_peaks:
+        wave = protected_wave(wave)
     layout = "mono" if wave.shape[0] == 1 else "stereo"
     with av.open(file, mode="w", format=audio_format) as container:
         container.metadata.update(metadata)
@@ -66,7 +85,7 @@ def write_audio(file, wave, rate, metadata, audio_format):
             stream.bit_rate = 320000
         else:
             stream = container.add_stream("flac", rate=rate, layout=layout)
-        frame = av.AudioFrame.from_ndarray(wave.detach().cpu().movedim(0, 1).reshape(1, -1).float().numpy(),
+        frame = av.AudioFrame.from_ndarray(wave.movedim(0, 1).reshape(1, -1).numpy(),
                                            format="flt", layout=layout)
         frame.sample_rate = rate
         frame.pts = 0
@@ -74,23 +93,29 @@ def write_audio(file, wave, rate, metadata, audio_format):
         container.mux(stream.encode(None))
 
 
-def write_take(folder, prefix, counter, wave, rate, metadata, parts, audio_format="flac"):
-    """Claim the audio first. Retry collisions and roll back only files created by this call."""
+def write_take(folder, prefix, counter, wave, rate, metadata, parts, audio_format="flac", protect_peaks=True):
+    """Reserve a number across formats before releasing the lock for encoding.
+
+    Keep exclusive creates and the second format check for external writers.
+    Windows can deny access to a file being deleted after a competing claim.
+    """
     if audio_format not in AUDIO_FORMATS:
         raise ValueError("Choose flac or mp3 for the audio format.")
     while True:
         stem = f"{prefix}_{counter:05}"
         counter += 1
         paths = {ext: folder / (stem + "." + ext) for ext in EXTENSIONS}
-        if any(os.path.lexists(path) for path in paths.values()):
-            continue
         created = []
         try:
-            with paths[audio_format].open("xb") as file:
+            with TAKE_LOCK:
+                if any(os.path.lexists(path) for path in paths.values()):
+                    continue
+                handle = paths[audio_format].open("xb")
+            with handle as file:
                 created.append(paths[audio_format])
                 if any(os.path.lexists(paths[ext]) for ext in AUDIO_FORMATS if ext != audio_format):
                     raise FileExistsError(stem)
-                write_audio(file, wave, rate, metadata, audio_format)
+                write_audio(file, wave, rate, metadata, audio_format, protect_peaks)
             for ext, data in parts.items():
                 with paths[ext].open("xb") as file:
                     created.append(paths[ext])
@@ -128,13 +153,15 @@ class SaveSong:
             },
             "optional": {"generation_info": text, "score_abc": text, "lyrics": text,
                          "audio_format": (list(AUDIO_FORMATS), {"default": "flac", "tooltip":
-                             "Save lossless FLAC or MP3 at 320 kbps. Companion files use the same number."})},
+                             "Save lossless FLAC or MP3 at 320 kbps. Companion files use the same number."}),
+                         "protect_peaks": ("BOOLEAN", {"default": True, "tooltip":
+                             "If a sample exceeds full scale, turn the whole take down to a peak of 0.99 before encoding."})},
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO", "unique_id": "UNIQUE_ID"},
         }
 
     def save(self, audio, filename_prefix, save_abc=True, save_midi=True, save_lyrics=True, save_json=True,
              generation_info="", score_abc=None, lyrics=None, prompt=None, extra_pnginfo=None, unique_id=None,
-             audio_format="flac"):
+             audio_format="flac", protect_peaks=True):
         import folder_paths
         from comfy.cli_args import args
 
@@ -159,7 +186,7 @@ class SaveSong:
         for index, item in enumerate(wave):
             stem = prefix.replace("%batch_num%", str(index))
             filename, counter = write_take(folder, stem, counter, item, audio["sample_rate"], metadata, parts,
-                                           audio_format)
+                                           audio_format, protect_peaks)
             results.append(dict(filename=filename, subfolder=subfolder, type="output"))
         for warning in warnings:
             LOG.warning("ACE Flash Save Song: %s", warning)

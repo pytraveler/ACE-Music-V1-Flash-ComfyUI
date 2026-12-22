@@ -16,6 +16,19 @@ at revision 5e03a95288047135273a99d13d5a33166d8d32f8 under the
 [Apache License 2.0](licenses/Apache-2.0.txt). The adaptation uses the trunk alone,
 omits the decoder and bass correction, and guards BF16 use on CUDA.
 
+Audio Enhancer optionally uses [mcnameface Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter/tree/514702c059ac71b1518a768dda3e0cf0bf7fe771).
+On 2026-12-22 we adapted the [Apache-2.0](licenses/Apache-2.0.txt) inference
+code in ace_music_flash/vendor/hissyfilter.py for CPU transforms, optional
+CUDA inference, guarded BF16 and external chunk processing.
+The model card marks the project for research and learning only.
+[hissyfilter.safetensors](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter/blob/514702c059ac71b1518a768dda3e0cf0bf7fe771/hissyfilter.safetensors)
+is a separate download (952,200 bytes) under the
+[ACE Music v1 Flash Community License](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter/blob/514702c059ac71b1518a768dda3e0cf0bf7fe771/LICENSE-ACE-Music-v1-Flash).
+ACE Music v1 Flash is licensed under the ACE Music v1 Flash Community License
+Agreement, Copyright (c) 2026 TimeDomain, Inc. All Rights Reserved.
+The ABC header handling follows the conventions in
+[ACE Music 0.3.4](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.3.4/acemusic/options.py).
+
 This distribution uses the GNU General Public License v3 (LICENSE).
 The source of the bundled Flash engine is
 [ComfyUI by Comfy-Org and contributors](https://github.com/Comfy-Org/ComfyUI/tree/7ab6aa1b07c516cc8fdd8fad32b1dce1a91c3c99).

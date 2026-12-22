@@ -1,5 +1,16 @@
 # Changes
 
+## 0.10.0 - 2026-12-22
+
+- Fixed an intermittent Windows error when parallel FLAC and MP3 exports tried to claim the same take number.
+- **Audio Enhancer** is an experimental filter for the metallic noise reported in [#7](https://github.com/pytraveler/ACE-Music-V1-Flash-ComfyUI/issues/7). Try **14 - Audio enhancer** on an existing take or put the node between **Generate Song** and **Save Song**. Start at `strength=0.70` and compare with zero. Some noise may remain. Strong filtering can soften the high end.
+- The default filter runs on CPU without weights. For extra vocal filtering, connect **Vocals Only** from the same recording. Optional [Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter) is off by default. A positive value downloads separate weights (0.95 MB, ACE Music v1 Flash Community License, research and learning only). Connect **Options** here for offline mode.
+- **Save Song** adds `protect_peaks`, on by default. Before FLAC or MP3 encoding it lowers only takes above full scale, with the same gain on both channels.
+- **Options** adds **ACE (midpoint)** and **Default (AB3)** buttons. They set 16 or 15 steps respectively, simple scheduling and CFG 1. Existing sampler settings stay in place until you click.
+- Automatic plans for covers and generated scores now follow ABC tempo, meter and key, including `Q:3/8=120`, `M:6/8` and `K:D minor`. This can change the render at the same seed when the old plan disagreed with the score.
+
+When updating manually from 0.9.0, install `requirements.txt` in ComfyUI's Python (SciPy 1.10+ for Audio Enhancer), restart ComfyUI and refresh the browser.
+
 ## 0.9.0 - 2026-12-21
 
 - **Save Song** adds `audio_format`. Choose lossless FLAC (the default) or 320 kbps MP3. The audio, ABC, MIDI, lyrics and JSON share one take number. You can listen to the result on the node in supported ComfyUI versions. Try example **12 - Save a song**.

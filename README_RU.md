@@ -54,6 +54,7 @@ caption + lyrics
 - [Примеры воркфлоу](#примеры-воркфлоу)
 - [Ноды](#ноды)
   - [ACE Flash Generate Song](#ace-flash-generate-song)
+  - [ACE Flash Audio Enhancer](#ace-flash-audio-enhancer)
   - [ACE Flash Save Song](#ace-flash-save-song)
   - [ACE Flash Write Song](#ace-flash-write-song)
   - [ACE Flash Transcribe](#ace-flash-transcribe)
@@ -89,7 +90,7 @@ caption + lyrics
 | Ресурс | Что понадобится |
 | --- | --- |
 | Python | 3.10 или новее в окружении ComfyUI |
-| Зависимости | `requests`, `PyYAML`, `tokenizers`, `numba`, `py3langid`. Пак использует Torch из ComfyUI. |
+| Зависимости | `requests`, `PyYAML`, `tokenizers`, `numba`, `py3langid`, `scipy>=1.10`. Пак использует Torch из ComfyUI. |
 | Диск | **6,92 ГБ** для INT8. Дополнительные модели зависят от воркфлоу. |
 | Библиотека | До 8 ГиБ для записей и 128 МиБ для кеша воспроизведения. |
 
@@ -158,6 +159,7 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 | 11 | [Long song](#ace-flash-generate-song) | Повторить припев в длинной песне | Flash |
 | 12 | [Save a song](#ace-flash-save-song) | Сохранить аудио, партитуру, слова и настройки вместе | Flash |
 | 13 | [Import audio](#ace-flash-import-audio) | Подготовить запись для Edit Track | Flash + SheetSage2 |
+| 14 | [Audio enhancer](#ace-flash-audio-enhancer) | Ослабить металлический шелест | Аудио, по желанию Hissyfilter |
 
 ## Ноды
 
@@ -210,6 +212,27 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 напрямую. При изменении партитуры обновляются темп, тональность и размер в YAML.
 **Options > transpose** сдвигает партитуру при рендере в пределах октавы.
 
+Для автоматического плана Flash берёт начальные темп, размер и тональность из подключённой
+или сгенерированной партитуры. Например, `M:6/8`, `Q:3/8=120` и `K:D minor` дают 180 четвертей
+в минуту в ре миноре. Нотный редактор по-прежнему поддерживает только часть синтаксиса ABC.
+
+### ACE Flash Audio Enhancer
+
+![ACE Flash Audio Enhancer](docs/enhancer.jpg)
+
+Попробуйте **14 - Audio enhancer** на готовой записи. Для новой песни соедините
+**Generate Song > Audio Enhancer > Save Song**. Вход `generation_info` оставьте подключённым
+напрямую к Generate Song. В библиотеке останется исходный дубль.
+
+- Начните с `strength=0.70`. Фильтр работает на CPU и ослабляет периодические призвуки на сетке декодера Flash в 25 Гц.
+- Если `hissyfilter` больше нуля, первым сработает [Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter). Автор пометил проект как предназначенный только для исследований и обучения.
+  При первом запуске нода скачает `hissyfilter.safetensors` (0,95 МБ) в `models/ace_music_flash` и проверит SHA-256.
+  Для выбора `device` или запрета скачивания (`download=off`) подключите Options к этой ноде. [Условия использования весов](NOTICE.md).
+- Для дополнительной обработки голоса подключите к `vocals` выход **Vocals Only** от того же микса.
+  Если согласные или тарелки стали глуше, уменьшите `strength`.
+
+При двух нулях на выходе будет исходная запись. Фильтр экспериментальный, часть шума может остаться.
+
 ### ACE Flash Save Song
 
 ![ACE Flash Save Song с включённым сохранением партитуры ABC, MIDI, текста и JSON](docs/save.jpg)
@@ -225,6 +248,11 @@ Generate Song. При стандартном `filename_prefix` первый ду
 обрывается, в MIDI могут попасть только полные группы тактов. Входы `score_abc` и
 `lyrics` позволяют заменить партитуру и слова при экспорте. JSON останется исходным.
 Экспорт работает независимо от библиотеки **Saved songs**.
+
+Защита `protect_peaks` включена по умолчанию. Если амплитуда превышает 1 по модулю,
+Save Song перед кодированием снижает громкость обоих каналов на одну величину до пика 0,99.
+Остальные дубли сохраняют исходную громкость. Уже срезанные пики восстановить нельзя.
+После декодирования MP3 пик может измениться.
 
 ### ACE Flash Write Song
 
@@ -637,7 +665,11 @@ acemusic ps
 Подключите `options` к каждой ноде, которой нужны эти настройки. Если подключить Options
 только к Generate Song, ноды Transcribe и Write Song по-прежнему смогут скачивать модели.
 
-![Пример настройки ACE Flash Options с BF16, heun и beta](docs/options.jpg)
+![ACE Flash Options с настройками ACE для midpoint](docs/options.jpg)
+
+Нажмите **ACE (midpoint)** для 16 шагов или **Default (AB3)** для 15. Обе кнопки задают
+`simple` и CFG 1. Дальше можно менять поля вручную. Если к одному из четырёх полей подключена
+другая нода, задайте параметры в ней.
 
 | Параметр | По умолчанию | Действие |
 | --- | --- | --- |

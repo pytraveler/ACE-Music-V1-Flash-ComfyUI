@@ -1,14 +1,13 @@
 """Orchestrate the Flash stages. Plan data is JSON, only latents carry a tensor."""
 
 import json
-import re
 import time
 
 from . import checkpoints
 from .backends.resolve import resolve
 from .conditioning import render_caption
 from .constants import DEFAULTS, FIELDS, SAMPLERS, SCHEDULERS
-from .planning import check_tokens, duration_limit, plan_data, score_plan, validate
+from .planning import check_tokens, duration_limit, plan_data, score_fields, score_plan, score_tempo, validate
 from .progress import NodeProgress, announce
 
 
@@ -85,8 +84,9 @@ class Session:
         if opts.get("duration_mode") == "fixed":
             limit = round(limit * 25) / 25
         check_tokens(self.clip, caption, lyrics, limit, abc, yaml, opts["dit_caption"])
+        supplied = bool(yaml.strip())
         generated = force or (requested == "auto" and not abc.strip())
-        cover = bool(abc.strip() and not yaml.strip() and re.search(r"(?m)^Q:", abc))
+        cover = bool(abc.strip() and not supplied and score_fields(abc))
         if generated or cover:
             stage(self.progress, "Planning the cover" if cover else "Writing plan and ABC score")
             proposed, yaml = self.ops.AceMusicFlashGenerateABC.execute(
@@ -97,7 +97,7 @@ class Session:
             if not abc.strip() or not yaml.strip():
                 raise ValueError("Empty score or plan. Increase max_abc_tokens or try another seed.")
             plan_data(yaml)
-            if cover:
+            if not supplied:
                 yaml = score_plan(abc, yaml, caption, limit)
         return dict(format="ace-flash-plan/1", caption=caption, lyrics=lyrics, lm_seed=seed,
                     duration=limit, duration_source=source, score_abc=abc, plan_yaml=yaml or None,
@@ -130,13 +130,13 @@ class Session:
             from .transpose import move
 
             abc = move(abc, shift).text
-        if abc and (shift or score_abc.strip() or plan["score_source"] == "edited"):
+        if abc and not plan_yaml.strip() and (shift or score_abc.strip() or plan["score_source"] == "edited"):
             yaml = score_plan(abc, yaml, cap, limit)
         check_tokens(self.clip, cap, lyrics, limit, abc, yaml, opts["dit_caption"])
         meta = plan_data(yaml)
-        tempo = re.search(r"(?m)^Q:\s*(?:1/4\s*=\s*)?(\d+)", abc)
-        if tempo and meta.get("bpm") and str(meta["bpm"]) != tempo[1]:
-            announce(self.progress.node_id, [("warn", f"ABC tempo {tempo[1]}. DiT uses plan BPM {meta['bpm']}.")])
+        tempo = score_tempo(abc)
+        if tempo and meta.get("bpm") and str(meta["bpm"]) != str(tempo):
+            announce(self.progress.node_id, [("warn", f"ABC tempo {tempo}. DiT uses plan BPM {meta['bpm']}.")])
         stage(self.progress, "Generating music tokens")
         fixed = not splice and opts.get("duration_mode") == "fixed"
         if fixed:

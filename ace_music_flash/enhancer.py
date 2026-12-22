@@ -1,0 +1,173 @@
+"""Optional filtering of decoded Flash audio. Never modifies the recording or latents."""
+
+import hashlib
+from pathlib import Path
+
+from . import devices, paths
+from .constants import CATEGORY, OPTIONS_TYPE
+from .progress import NodeProgress, interrupted, translate_interrupt
+
+REPO = "mcnameface/ACE-Music-v1-Flash-hissyfilter"
+REVISION = "514702c059ac71b1518a768dda3e0cf0bf7fe771"
+WEIGHTS = "hissyfilter.safetensors"
+SIZE = 952200
+SHA256 = "74f58da31229bf72b22a19006f5ce66076ae7c3e74aabccc6726f52b1a1ec1ee"
+RATE = 48000
+
+
+def weights(settings, progress):
+    """Check the very bytes passed to safetensors, including local and offline copies."""
+    path = next((Path(p) / WEIGHTS for p in paths.search_roots() if (Path(p) / WEIGHTS).is_file()), None)
+    if path is None:
+        if settings.get("download", "auto") != "auto":
+            raise FileNotFoundError(f"Place {WEIGHTS} in models/ace_music_flash or enable downloads in Options.")
+        from . import download
+
+        path = Path(paths.models_root()) / WEIGHTS
+        download.fetch(REPO, {WEIGHTS: str(path)}, "Downloading Hissyfilter", progress,
+                       revision=REVISION, sizes={WEIGHTS: SIZE})
+    with path.open("rb") as stream:
+        data = stream.read(SIZE + 1)
+    if len(data) != SIZE or hashlib.sha256(data).hexdigest() != SHA256:
+        raise ValueError(f"Unexpected {WEIGHTS}. Check the file against {REPO} at {REVISION}.")
+    return data
+
+
+def load_filter(settings, progress):
+    import torch
+    from safetensors.torch import load
+    from .vendor.hissyfilter import Hissyfilter
+
+    device = devices.resolve(devices.validate(settings.get("device", "auto")))
+    state = load(weights(settings, progress))
+    with torch.random.fork_rng(devices=[]):
+        model = Hissyfilter()
+    model.load_state_dict(state)
+    if device.type == "cuda":
+        with torch.cuda.device(device):
+            model.use_bf16 = torch.cuda.get_device_capability(device)[0] >= 8 and torch.cuda.is_bf16_supported()
+    else:
+        device = torch.device("cpu")
+    return model.eval().to(device)
+
+
+def check():
+    if interrupted():
+        translate_interrupt()
+        raise InterruptedError
+
+
+def neural(wave, model, strength, report=None):
+    """Keep 0.8 seconds of context on each inner edge, aligned to the 480-sample hop."""
+    import torch
+
+    channels, length = wave.shape
+    x = wave.expand(2, -1) if channels == 1 else wave
+    if length <= 2048:
+        x = torch.nn.functional.pad(x, (0, 2049 - length))
+    step, margin = 4 * RATE, 38400
+    result = torch.empty_like(wave)
+    for start in range(0, length, step):
+        check()
+        end = min(start + step, length)
+        left = max(0, start - margin)
+        part = model.filter_audio(x[None, :, left:end + margin], strength)[0, :, start-left:end-left]
+        result[:, start:end] = part if channels == 2 else part.mean(dim=0)
+        if report:
+            report(end / length)
+    return result
+
+
+def filtered(wave, rate, strength, model, hiss, vocal, report):
+    """Resample the correction only. Keep the original duration and out-of-band audio."""
+    import numpy as np
+    import torch
+    from scipy.signal import resample_poly
+    from . import spectral
+
+    def convert(item):
+        data = item.detach().cpu().float().numpy().T
+        return data if rate == RATE else resample_poly(data, RATE, rate, axis=0)
+
+    original = convert(wave)
+    data = original
+    first = (0.4 if strength else 1.0) if model is not None else 0
+    last = 0.7 if vocal is not None else 1.0
+    if model is not None:
+        data = neural(torch.from_numpy(data.T), model, hiss, lambda t: report(first * t)).numpy().T
+    if strength:
+        cleaned = spectral.clean(data, check, lambda t: report(first + (last - first) * t))
+        if vocal is not None:
+            cleaned = spectral.voice_clean(cleaned, convert(vocal), check, lambda t: report(last + (1 - last) * t))
+        data = data + strength * (cleaned - data)
+    if rate != RATE:
+        delta = resample_poly(data - original, rate, RATE, axis=0)
+        data = wave.detach().cpu().float().numpy().T + delta[:wave.shape[-1]]
+    if not np.isfinite(data).all():
+        raise ValueError("The filter produced non-finite audio.")
+    return torch.from_numpy(np.ascontiguousarray(data.T)).to(wave.device)
+
+
+class AudioEnhancer:
+    CATEGORY = CATEGORY
+    FUNCTION = "enhance"
+    RETURN_TYPES = ("AUDIO",)
+    RETURN_NAMES = ("audio",)
+    DESCRIPTION = (
+        "Experimental reduction of metallic noise in ACE Music Flash audio. Connect between Generate Song "
+        "and Save Song. Compare with the original. Strong filtering may soften consonants and cymbals."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "audio": ("AUDIO",),
+                "strength": ("FLOAT", {"default": 0.7, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip":
+                    "Reduce stable artifacts on the 25 Hz decoder grid. Runs on CPU. Zero bypasses this stage."}),
+                "hissyfilter": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip":
+                    "Above zero, apply mcnameface Hissyfilter first. Research and learning only. "
+                    "Downloads 0.95 MB under the ACE Music v1 Flash Community License."}),
+            },
+            "optional": {
+                "options": (OPTIONS_TYPE, {"tooltip": "Hissyfilter uses device and download from Options."}),
+                "vocals": ("AUDIO", {"tooltip": "Optional Vocals Only output from this same mix. Guides extra "
+                                      "noise reduction when strength is above zero. May soften high frequencies."}),
+            },
+            "hidden": {"unique_id": "UNIQUE_ID"},
+        }
+
+    def enhance(self, audio, strength=0.7, hissyfilter=0.0, options=None, vocals=None, unique_id=None):
+        import torch
+
+        if not (0 <= strength <= 1 and 0 <= hissyfilter <= 1):
+            raise ValueError("Filter strengths must be between 0 and 1.")
+        if not strength and not hissyfilter:
+            return (audio,)
+        wave = audio["waveform"]
+        rate = audio["sample_rate"]
+        if wave.ndim != 3 or wave.shape[1] not in (1, 2) or not wave.numel() or not wave.is_floating_point():
+            raise ValueError("Connect nonempty floating-point mono or stereo audio.")
+        if not isinstance(rate, int) or not 8000 <= rate <= 384000:
+            raise ValueError("Use a sample rate between 8000 and 384000 Hz.")
+        guide = vocals["waveform"] if vocals is not None and strength else None
+        if guide is not None and (guide.shape != wave.shape or vocals["sample_rate"] != rate):
+            raise ValueError("Connect vocals from the same mix with identical dimensions and sample rate.")
+        if not torch.isfinite(wave).all() or (guide is not None and not torch.isfinite(guide).all()):
+            raise ValueError("Cannot filter non-finite audio.")
+        progress = NodeProgress(unique_id, title="ACE Flash Audio Enhancer")
+        check()
+        with torch.inference_mode():
+            model = load_filter(options or {}, progress) if hissyfilter else None
+            items = []
+            for index, item in enumerate(wave):
+                check()
+                def report(fraction, take=index):
+                    progress.ratio((take + fraction) / len(wave), f"Filtering take {take + 1} of {len(wave)}")
+
+                report(0)
+                vocal = guide[index] if guide is not None else None
+                items.append(filtered(item, rate, strength, model, hissyfilter, vocal, report))
+            result = torch.stack(items)
+        progress.finish("Audio ready")
+        return (dict(audio, waveform=result),)

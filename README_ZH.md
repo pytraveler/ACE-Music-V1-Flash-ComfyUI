@@ -47,6 +47,7 @@ caption + lyrics
 - [示例工作流](#示例工作流)
 - [节点](#节点)
   - [ACE Flash Generate Song](#ace-flash-generate-song)
+  - [ACE Flash Audio Enhancer](#ace-flash-audio-enhancer)
   - [ACE Flash Save Song](#ace-flash-save-song)
   - [ACE Flash Write Song](#ace-flash-write-song)
   - [ACE Flash Transcribe](#ace-flash-transcribe)
@@ -82,7 +83,7 @@ caption + lyrics
 | 资源 | 要求 |
 | --- | --- |
 | Python | ComfyUI 使用的 Python 3.10 或更高版本 |
-| 依赖 | `requests`、`PyYAML`、`tokenizers`、`numba`、`py3langid`。插件使用 ComfyUI 自带的 Torch。 |
+| 依赖 | `requests`、`PyYAML`、`tokenizers`、`numba`、`py3langid`、`scipy>=1.10`。插件使用 ComfyUI 自带的 Torch。 |
 | 磁盘 | INT8 检查点占 **6.92 GB**。其他下载取决于工作流。 |
 | 曲库 | 录音最多 8 GiB，播放缓存最多 128 MiB。 |
 
@@ -135,6 +136,7 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 | 11 | [Long song](#ace-flash-generate-song) | 生成带重复副歌的长歌 | Flash |
 | 12 | [Save a song](#ace-flash-save-song) | 一起保存音频、乐谱、歌词和生成参数 | Flash |
 | 13 | [Import audio](#ace-flash-import-audio) | 为 Edit Track 准备录音 | Flash + SheetSage2 |
+| 14 | [Audio enhancer](#ace-flash-audio-enhancer) | 减轻金属杂音 | 音频，可选 Hissyfilter |
 
 ## 节点
 
@@ -168,6 +170,20 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 
 更换种子会保留修改。更改描述、歌词或乐谱模式会暂停使用原修改。勾选 **Keep for new words** 可沿用，**Reset score** 可清除。手动粘贴的普通 ABC 可直接使用。编辑乐谱会同步 YAML 的速度、调性和拍号。**Options > transpose** 可在渲染时升降一个八度以内。
 
+自动生成计划时，Flash 会读取输入或生成乐谱的初始速度、拍号和调性。例如 `M:6/8`、`Q:3/8=120`、`K:D minor` 表示每分钟 180 个四分音符，D 小调。钢琴卷帘支持的 ABC 语法范围不变。
+
+### ACE Flash Audio Enhancer
+
+![ACE Flash Audio Enhancer](docs/enhancer.jpg)
+
+用 **14 - Audio enhancer** 处理已有录音。生成新歌时，连接 **Generate Song > Audio Enhancer > Save Song**。将 `generation_info` 直接从 Generate Song 接到 Save Song。曲库保留原始版本。
+
+- 建议从 `strength=0.70` 开始。CPU 滤波器减弱与 Flash 解码器 25 Hz 网格有关的周期性杂音。
+- 将 `hissyfilter` 设为大于零时，先运行 [Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter)。作者标注仅供研究和学习。首次使用会将 `hissyfilter.safetensors`（0.95 MB）下载到 `models/ace_music_flash` 并校验 SHA-256。连接 Options 设置 `device` 或 `download=off`。[权重许可](NOTICE.md)。
+- 需要进一步处理人声时，把同一混音的 **Vocals Only** 输出接到 `vocals`。如果辅音或镲片变闷，请降低 `strength`。
+
+两项设为零时直接输出原音频。该功能仍在实验阶段，可能残留噪声。
+
 ### ACE Flash Save Song
 
 ![ACE Flash Save Song 已启用 ABC 乐谱、MIDI、歌词和 JSON 导出](docs/save.jpg)
@@ -175,6 +191,8 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 在 **12 - Save a song** 中，连接同一个 Generate Song 节点的 `audio` 和 `generation_info`。使用默认的 `filename_prefix` 时，第一首保存为 `output/ACE-Flash/Song_00001.flac`。每个版本都有独立编号。四个开关分别控制是否在同一目录下用相同编号保存 ABC 乐谱（`.abc`）、MIDI（`.mid`）、歌词（`.txt`）和原始生成参数（`.json`）。
 
 在 `audio_format` 中可选择无损 **flac**（默认）或 320 kbps 的 **mp3**。缺少数据的文件会跳过。如果乐谱中途截断，MIDI 可能只包含完整的小节组。连接 `score_abc` 或 `lyrics` 可替换导出的乐谱或歌词，原始 JSON 保持不变。此导出功能独立于 **Saved songs** 曲库。
+
+默认开启 `protect_peaks`。如果采样值的绝对值超过 1，Save Song 会在编码前按相同比例降低两个声道的音量，使峰值达到 0.99。其他音频的音量保持不变。此功能无法恢复已削波的信号，解码 MP3 后峰值也可能改变。
 
 ### ACE Flash Write Song
 
@@ -379,7 +397,9 @@ acemusic ps
 
 请把 `options` 接到每个需要这些设置的节点。仅连接 Generate Song 时，Transcribe 和 Write Song 仍可下载模型。
 
-![ACE Flash Options 示例，使用 BF16、heun 和 beta](docs/options.jpg)
+![ACE Flash Options 使用 ACE midpoint 预设](docs/options.jpg)
+
+点击 **ACE (midpoint)** 使用 16 步，点击 **Default (AB3)** 使用 15 步。两者都设置 `simple` 和 CFG 1。也可以直接更改这四个参数。如果其中有外部连线，请在上游节点设置参数。
 
 | 参数 | 默认值 | 作用 |
 | --- | --- | --- |

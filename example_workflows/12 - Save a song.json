@@ -131,7 +131,7 @@
       ],
       "size": [
         370,
-        312
+        342
       ],
       "flags": {},
       "order": 1,
@@ -172,7 +172,8 @@
         true,
         true,
         true,
-        "flac"
+        "flac",
+        true
       ]
     },
     {

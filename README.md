@@ -53,6 +53,7 @@ workflow, ComfyUI version and console log. Remove private paths and lyrics first
 - [Example workflows](#example-workflows)
 - [Nodes](#nodes)
   - [ACE Flash Generate Song](#ace-flash-generate-song)
+  - [ACE Flash Audio Enhancer](#ace-flash-audio-enhancer)
   - [ACE Flash Save Song](#ace-flash-save-song)
   - [ACE Flash Write Song](#ace-flash-write-song)
   - [ACE Flash Transcribe](#ace-flash-transcribe)
@@ -88,7 +89,7 @@ workflow, ComfyUI version and console log. Remove private paths and lyrics first
 | Resource | Requirement |
 | --- | --- |
 | Python | 3.10+ in the same environment as ComfyUI |
-| Packages | `requests`, `PyYAML`, `tokenizers`, `numba`, `py3langid`. The pack uses the Torch that runs ComfyUI. |
+| Packages | `requests`, `PyYAML`, `tokenizers`, `numba`, `py3langid`, `scipy>=1.10`. The pack uses the Torch that runs ComfyUI. |
 | Disk | **6.92 GB** for INT8. Optional downloads depend on the workflow. |
 | Saved songs | Up to 8 GiB for recordings and 128 MiB for playback cache. |
 
@@ -156,6 +157,7 @@ for the corresponding node.
 | 11 | [Long song](#ace-flash-generate-song) | Bring the chorus back | Flash |
 | 12 | [Save a song](#ace-flash-save-song) | Save the mix, score, lyrics and settings together | Flash |
 | 13 | [Import audio](#ace-flash-import-audio) | Prepare a recording for Edit Track | Flash + SheetSage2 |
+| 14 | [Audio enhancer](#ace-flash-audio-enhancer) | Reduce metallic noise in a take | Audio, optional Hissyfilter |
 
 ## Nodes
 
@@ -205,6 +207,27 @@ Changing the seed keeps the edit. A different caption, lyrics or score mode susp
 independent of the words. Edits synchronize tempo, key and meter with YAML.
 **Options > transpose** shifts the score at render time by up to one octave.
 
+For automatic plans, Flash reads the first tempo, meter and key from the supplied or generated
+score. For example, `M:6/8`, `Q:3/8=120` and `K:D minor` give 180 quarter notes per minute
+in D minor. This does not expand the piano roll's supported ABC syntax.
+
+### ACE Flash Audio Enhancer
+
+![ACE Flash Audio Enhancer](docs/enhancer.jpg)
+
+Try **14 - Audio enhancer** on a saved recording. For a new song, connect
+**Generate Song > Audio Enhancer > Save Song**. Keep `generation_info` connected directly
+from Generate Song. The library keeps the original take.
+
+- Start with `strength=0.70`. The CPU filter targets recurring metallic noise on the 25 Hz Flash decoder grid.
+- Set `hissyfilter` above zero to run [Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter) first. Its author marks it for research and learning only.
+  The first run downloads `hissyfilter.safetensors` (0.95 MB) to `models/ace_music_flash` and checks SHA-256.
+  Connect Options here for `device` and `download=off`. See [weight terms](NOTICE.md).
+- For extra vocal filtering, connect **Vocals Only** from the same mix to `vocals`.
+  Listen for softened consonants or cymbals and reduce `strength` if needed.
+
+Both controls at zero pass through the original. This experimental filter may leave audible noise.
+
 ### ACE Flash Save Song
 
 ![ACE Flash Save Song with ABC, MIDI, lyrics and JSON export enabled](docs/save.jpg)
@@ -220,6 +243,10 @@ Missing data is skipped. For an unfinished score the MIDI may
 contain only complete groups of bars. Connect `score_abc` or `lyrics` to override the
 corresponding exports without changing the JSON. This export is independent of the
 **Saved songs** library.
+
+**protect_peaks** is on by default. If a sample exceeds full scale, Save Song lowers both
+channels by the same amount to a peak of 0.99 before encoding. Quieter takes keep their level.
+This cannot restore audio that was clipped earlier or guarantee the peak after MP3 decoding.
 
 ### ACE Flash Write Song
 
@@ -613,7 +640,10 @@ Flash 48 kHz.
 Connect `options` to each node that needs the settings. In particular, connecting it to
 Generate Song alone leaves downloads enabled on Transcribe or Write Song.
 
-![ACE Flash Options example with BF16, heun and beta](docs/options.jpg)
+![ACE Flash Options with the ACE midpoint preset](docs/options.jpg)
+
+Click **ACE (midpoint)** for 16 steps or **Default (AB3)** for 15. Both set `simple` and CFG 1.
+Edit the four fields directly for custom settings. If any of them has a link, set the values upstream.
 
 | Setting | Default | Effect |
 | --- | --- | --- |

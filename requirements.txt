@@ -3,3 +3,4 @@ PyYAML>=6
 tokenizers>=0.20
 numba>=0.60
 py3langid==0.2.2
+scipy>=1.10

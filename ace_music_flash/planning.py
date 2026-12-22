@@ -22,9 +22,9 @@ def validate(caption, lyrics, duration):
 def duration_limit(duration, lyrics, abc):
     if duration:
         return duration, "explicit"
-    tempo = re.search(r"(?m)^Q:\s*(?:1/4\s*=\s*)?(\d+)", abc)
-    meter = re.search(r"(?m)^M:\s*(\d+)/(\d+)", abc)
-    if tempo and meter and int(tempo[1]) and int(meter[2]):
+    tempo = score_tempo(abc)
+    meter = score_meter(abc)
+    if tempo and meter:
         voices = {}
         voice = "default"
         for line in abc.splitlines():
@@ -36,8 +36,8 @@ def duration_limit(duration, lyrics, abc):
                     voices[voice] = voices.get(voice, 0) + (int(rest[1]) if rest else int(bool(bar.strip(": "))))
         bars = max(voices.values(), default=0)
         if bars:
-            beats = 4 * int(meter[1]) / int(meter[2])
-            return min(600, math.ceil(bars * beats * 60 / int(tempo[1])) + 4), "score estimate"
+            beats = 4 * meter[0] / meter[1]
+            return min(600, math.ceil(bars * beats * 60 / tempo) + 4), "score estimate"
     lines = sum(bool(line.strip()) for line in re.sub(r"\[[^\]]*\]", "", lyrics).splitlines())
     return min(600, max(30, 12 + lines * 5)), "lyrics estimate" if lines else "instrumental"
 
@@ -90,18 +90,55 @@ def check_tokens(clip, caption, lyrics, duration, abc, plan, dit_caption="plan")
             raise ValueError(f"Shorten {name}. DiT needs {count}/{limit} tokens including metadata.")
 
 
+def header(abc, name):
+    """Use only the initial declaration, even if an unsupported mode precedes a later change."""
+    found = re.search(r"(?m)^[ \t]*" + name + r":[ \t]*([^%\r\n]*)", abc)
+    return found[1].strip() if found else ""
+
+
+def score_tempo(abc):
+    """Convert the named beat to quarter notes per minute, as in ACE Music 0.3.4."""
+    match = re.fullmatch(r"(?:(\d{1,6})/(\d{1,6})\s*=\s*)?(\d{1,6}(?:\.\d+)?)", header(abc, "Q"))
+    if not match:
+        return None
+    denominator = int(match[2] or 4)
+    if not denominator:
+        return None
+    bpm = round(float(match[3]) * 4 * int(match[1] or 1) / denominator, 1)
+    if bpm > 0:
+        return int(bpm) if bpm.is_integer() else bpm
+    return None
+
+
+def score_meter(abc):
+    value = header(abc, "M")
+    if value in ("C", "C|"):
+        return (4, 4) if value == "C" else (2, 2)
+    match = re.fullmatch(r"(\d{1,6})/(\d{1,6})", value)
+    if match and int(match[1]) and int(match[2]):
+        return int(match[1]), int(match[2])
+    return None
+
+
+def score_fields(abc):
+    fields = {}
+    if tempo := score_tempo(abc):
+        fields["bpm"] = tempo
+    if meter := score_meter(abc):
+        fields["timesignature"] = meter[0]
+    key = re.fullmatch(r"([A-G][#b\u266d]?)\s*(m|min|minor|maj|major)?", header(abc, "K"))
+    if key:
+        mode = " minor" if key[2] in ("m", "min", "minor") else " major"
+        fields["keyscale"] = key[1].replace("b", "\u266d") + mode
+    return fields
+
+
 def score_plan(abc, text, caption, duration):
     """Align the first tempo, meter and key of an edited ABC with ACE plan fields."""
     import yaml
 
     meta = plan_data(text) if text.strip() else {"caption": caption}
-    fields = {}
-    if tempo := re.search(r"(?m)^Q:[ \t]*(?:1/4[ \t]*=[ \t]*)?(\d+)[ \t]*\r?$", abc):
-        fields["bpm"] = int(tempo[1])
-    if meter := re.search(r"(?m)^M:[ \t]*(\d+)/4[ \t]*\r?$", abc):
-        fields["timesignature"] = int(meter[1])
-    if key := re.search(r"(?m)^K:[ \t]*([A-G][#b]?)(m|min|maj)?[ \t]*\r?$", abc):
-        fields["keyscale"] = key[1] + (" minor" if key[2] in ("m", "min") else " major")
+    fields = score_fields(abc)
     if not fields:
         return text
     fields["duration"] = int(duration) if int(duration) == duration else duration

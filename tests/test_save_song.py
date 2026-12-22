@@ -91,10 +91,11 @@ def test_node_batch_and_output_boundary(monkeypatch, tmp_path):
         save(audio, "test", audio_format="txt")
 
 
-def test_format_is_an_optional_last_widget():
+def test_export_widgets_are_appended_in_order():
     spec = save_song.SaveSong.INPUT_TYPES()
     assert list(spec["required"]) == ["audio", "filename_prefix", "save_abc", "save_midi", "save_lyrics", "save_json"]
-    assert list(spec["optional"])[-1] == "audio_format"
+    assert list(spec["optional"])[-2:] == ["audio_format", "protect_peaks"]
+    assert spec["optional"]["protect_peaks"][1]["default"] is True
     formats, settings = spec["optional"]["audio_format"]
     assert formats == ["flac", "mp3"] and settings["default"] == "flac"
 

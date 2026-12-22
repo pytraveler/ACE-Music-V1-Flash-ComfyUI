@@ -21,7 +21,9 @@ def check(root, kind):
         "ace_music_flash/save_song.py", "ace_music_flash/songs.py", "ace_music_flash/edit_track.py", "web/js/aceflash_track.js", "web/js/aceflash_songs.js",
         "ace_music_flash/retakes.py", "ace_music_flash/adapters.py", "web/js/aceflash_retakes.js",
         "ace_music_flash/word_edit.py", "ace_music_flash/word_tokens.py", "ace_music_flash/pickup.py",
-        "ace_music_flash/vendor/ms2.py",
+        "ace_music_flash/vendor/ms2.py", "ace_music_flash/vendor/hissyfilter.py",
+        "ace_music_flash/enhancer.py", "ace_music_flash/spectral.py", "web/js/aceflash_options.js",
+        "example_workflows/14 - Audio enhancer.json", "docs/enhancer.jpg",
         "ace_music_flash/import_audio.py", "example_workflows/13 - Import audio.json",
         "web/js/aceflash_editlist.js", "ace_music_flash/service.py", "web/js/aceflash_service.js",
         "ace_music_flash/backends/bundled/music_flash_decoder.py", "ace_music_flash/backends/native.py",
@@ -50,7 +52,7 @@ def check(root, kind):
             assert not name.endswith((".gguf", ".part", ".safetensors", ".ckpt", ".flac", ".pyc")), name
             assert kind != "registry" or not name.startswith("tests/"), name
     examples = sorted((root / "example_workflows").glob("*.json"))
-    assert len(examples) >= 13
+    assert len(examples) >= 14
     for example in examples:
         assert example.with_suffix(".jpg").is_file()
         graph = json.loads(example.read_text("utf8"))
@@ -77,7 +79,7 @@ def check(root, kind):
         from flash_check.ace_music_flash import paths
 
         paths.user_dir = lambda: folder
-        assert len(module.NODE_CLASS_MAPPINGS) == 18
+        assert len(module.NODE_CLASS_MAPPINGS) == 19
         for node in module.NODE_CLASS_MAPPINGS.values():
             assert node.INPUT_TYPES()["required"]
             assert callable(getattr(node, node.FUNCTION))
