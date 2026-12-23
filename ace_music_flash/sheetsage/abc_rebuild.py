@@ -448,17 +448,22 @@ def _continues(value: int, following: int) -> bool:
     return value > 0 and following == (value // 2 - 1) * 2 + 2
 
 
-def split_units(duration: int) -> list:
-    """A length as note values strict ABC readers accept, largest first."""
+def split_units(duration: int, unit: int = 16) -> list:
+    """Keep straight lengths in multiples of three on a triplet grid.
+
+    For instance 42 ticks on L:1/48 are 24 + 12 + 6. Splitting them
+    into 32 + 8 + 2 instead would draw a spurious triplet bracket.
+    """
     if duration <= 0:
         raise NotationError("a length of {} units cannot be written".format(duration))
     pieces = []
     remaining = int(duration)
+    straight = unit % 3 == 0 and remaining % 3 == 0
     while remaining:
         if remaining in DURATIONS:
             pieces.append(remaining)
             break
-        smaller = [value for value in DURATIONS if value < remaining]
+        smaller = [value for value in DURATIONS if value < remaining and (not straight or value % 3 == 0)]
         if not smaller:
             raise NotationError("a length of {} units is not a sum of note values".format(duration))
         pieces.append(max(smaller))
@@ -466,8 +471,8 @@ def split_units(duration: int) -> list:
     return pieces
 
 
-def _tokens(prefix: str, text: str, duration: int, tie_out: bool) -> list:
-    pieces = split_units(duration)
+def _tokens(prefix: str, text: str, duration: int, tie_out: bool, unit: int) -> list:
+    pieces = split_units(duration, unit)
     written = []
     for i, piece in enumerate(pieces):
         tied = text != "z" and (i + 1 < len(pieces) or tie_out)
@@ -525,16 +530,16 @@ def _bar_text(score_: Score, voice: str, bar: Bar, unit: int) -> str:
             if value == 0 and not prefix:
                 duration += leading
             else:
-                parts.extend(_tokens("", "z", leading, False))
+                parts.extend(_tokens("", "z", leading, False, unit))
             leading = 0
         if value == 0 and following == bar.end_t and trailing:
             duration += trailing
             trailing = 0
         tie_out = value > 0 and following < len(values) and _continues(value, values[following])
-        parts.extend(_tokens(prefix, text, duration, tie_out))
+        parts.extend(_tokens(prefix, text, duration, tie_out, unit))
         t = following
     if trailing:
-        parts.extend(_tokens("", "z", trailing, False))
+        parts.extend(_tokens("", "z", trailing, False, unit))
     return "".join(parts)
 
 

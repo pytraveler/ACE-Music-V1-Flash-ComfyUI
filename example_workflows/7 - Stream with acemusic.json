@@ -13,7 +13,7 @@
       ],
       "size": [
         450,
-        580
+        620
       ],
       "flags": {},
       "order": 0,
@@ -103,6 +103,15 @@
             "name": "score_abc"
           },
           "link": null
+        },
+        {
+          "name": "retake_duration",
+          "shape": 7,
+          "type": "FLOAT",
+          "widget": {
+            "name": "retake_duration"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -145,7 +154,8 @@
         true,
         8,
         "",
-        ""
+        "",
+        0
       ]
     },
     {
@@ -198,7 +208,7 @@
       ],
       "size": [
         370,
-        166
+        242
       ],
       "flags": {},
       "order": 1,
@@ -208,7 +218,7 @@
       "outputs": [],
       "title": "Optional local service",
       "widgets_values": [
-        "Start acemusic on this computer before Run. Click Listen during generation. Pause and Resume control the service.\n\nFor a new ending, choose retake audio, select the original in Saved songs, set seconds and change the seed."
+        "Start acemusic on this computer before Run. Click Listen during generation. Pause and Resume control the service.\n\nFor a new ending, choose retake audio, select the original in Saved songs, set seconds and change the seed.\n\nWith acemusic 0.3.4+ and a source made with abc off, set retake_duration to the new total length in seconds. Leave at 0 to inherit the original settings."
       ],
       "color": "#432",
       "bgcolor": "#653"

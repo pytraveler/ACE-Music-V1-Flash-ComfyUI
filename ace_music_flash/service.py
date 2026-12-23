@@ -320,7 +320,8 @@ class Previews:
 PREVIEWS = Previews()
 
 
-def start(client, mode, caption, lyrics, duration, seed, score_abc, song_key, seconds, abc):
+def start(client, mode, caption, lyrics, duration, seed, score_abc, song_key, seconds, abc,
+          retake_duration=0., version=""):
     request = dict(caption=caption.strip(), lyrics=lyrics, seed=seed, streaming=True, abc=abc)
     if duration:
         request["duration"] = duration
@@ -346,6 +347,18 @@ def start(client, mode, caption, lyrics, duration, seed, score_abc, song_key, se
                 if not 0 <= seconds < saved["seconds"]:
                     raise ValueError("Choose a point before the end of the source song.")
                 body["seconds"] = seconds
+                if retake_duration != 0:
+                    if not .08 <= retake_duration <= 600 or retake_duration <= seconds:
+                        raise ValueError("retake_duration must be 0 to inherit, or 0.08 to 600 seconds "
+                                         "and longer than the retained audio.")
+                    release = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", version)
+                    if release and tuple(map(int, release.groups())) < (0, 3, 4):
+                        raise ValueError("Changing retake_duration requires acemusic 0.3.4 or newer. "
+                                         "Set it to 0 to inherit the original settings.")
+                    if source.get("options", {}).get("abc", bool(saved["info"].get("score_abc"))):
+                        raise ValueError("Set retake_duration to 0 or choose a source generated with abc off. "
+                                         "Changing abc on this retake cannot remove the source score.")
+                    body.update(duration=retake_duration, max_duration=retake_duration)
             else:
                 if not score_abc.strip() or not saved["info"]["score_abc"].startswith(score_abc):
                     raise ValueError("Supply the exact opening bars of the source ABC, including the header.")
@@ -383,6 +396,9 @@ class Service:
             "song_key": ("STRING", {"default": "", "tooltip": "Local Saved songs key for a retake or cover."}),
             "score_abc": ("STRING", {"multiline": True, "default": "", "tooltip":
                 "Optional score for generation. For retake score, keep the exact prefix through a bar line."}),
+            "retake_duration": ("FLOAT", {"default": 0., "min": 0., "max": 600., "step": .08, "tooltip":
+                "Retake audio only. 0 inherits the original settings. Otherwise set the total target and "
+                "limit in seconds, including the part kept. Requires acemusic 0.3.4+ and a source made with abc off."}),
         }, "hidden": {"unique_id": "UNIQUE_ID"}}
 
     @classmethod
@@ -390,12 +406,13 @@ class Service:
         return float("nan")
 
     def render(self, mode, caption, lyrics, duration, seed, abc=True, save_song=True,
-               seconds=8., song_key="", score_abc="", unique_id=None):
+               seconds=8., song_key="", score_abc="", unique_id=None, retake_duration=0.):
         import torch
 
         client = Client()
         backend = client.ready(unique_id)
-        reply, parent = start(client, mode, caption, lyrics, duration, seed, score_abc, song_key, seconds, abc)
+        reply, parent = start(client, mode, caption, lyrics, duration, seed, score_abc, song_key, seconds, abc,
+                              retake_duration, backend["version"])
         opts = reply["options"]
         stream = Stream(client, reply["id"], unique_id, opts.get("duration") or 0)
         if stream.sid == parent:
@@ -403,6 +420,9 @@ class Service:
         success = False
         PREVIEWS.begin(stream)
         try:
+            if mode == "retake audio" and retake_duration and opts.get("duration") != retake_duration:
+                stream.warnings.append("acemusic did not confirm the requested retake duration. "
+                                       "Check the service version and the source score.")
             try:
                 data = stream.follow()
             except InterruptedError:
@@ -427,6 +447,8 @@ class Service:
                         fork=stream.fork, requested_seconds=seconds if mode == "retake audio" else None,
                         warnings=stream.warnings, first_pcm_seconds=stream.first,
                         render_seconds=time.monotonic() - stream.started)
+            if mode == "retake audio" and retake_duration:
+                info["requested_retake_duration"] = retake_duration
             key = ""
             if save_song:
                 try:

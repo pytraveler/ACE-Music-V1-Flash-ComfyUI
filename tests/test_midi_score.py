@@ -11,8 +11,8 @@ from fractions import Fraction
 import pytest
 from midi_files import chord, kar_texts, line, song_of
 
-from ace_music_flash import edits
-from ace_music_flash.midi import score
+from ace_music_flash import edits, notation
+from ace_music_flash.midi import export, score, smf
 from ace_music_flash.vendor.yue2_music import abc_tools
 
 SCALE = [60, 62, 64, 65, 67, 69, 71, 72]
@@ -40,6 +40,35 @@ def test_thirty_second_notes_get_a_grid_of_their_own():
     out = score.convert(song_of(("Tune", 0, 0, line(SCALE, step=60), [])))
     assert "L:1/32" in out["abc"].splitlines()
     assert sung(out["abc"]) == quarters(SCALE, Fraction(1, 8))
+
+
+@pytest.mark.parametrize("edges, grid", [
+    ([0, 160, 320, 480], 48),
+    ([0, 320, 480, 800, 960], 48),
+    ([0, 80, 160, 240, 320, 400, 480], 48),
+    ([0, 60, 120, 240, 320, 480], 96),
+    ([0, 480, 960, 1440, 1920, 2400, 2880, 3200, 3360], 48),
+])
+@pytest.mark.parametrize("meter", [(4, 4), (6, 8)])
+def test_triplets_and_swing_keep_both_edges_after_piano_roll_and_midi(edges, grid, meter):
+    notes = [(a, b, 60 + i) for i, (a, b) in enumerate(zip(edges, edges[1:]))]
+    original = song_of(("Vocal", 0, 0, notes, []), meters=((0, *meter),))
+    result = score.convert(original)
+    sheet = notation.read(result["abc"])
+    assert sheet["unit"] == grid and score.PLAYED_IN not in result["notices"]
+    sheet["notes"]["Vocal"][0]["pitch"] += 1
+    abc = notation.write(result["abc"], sheet)["abc"]
+    saved = smf.read(export.midi_of(abc))
+    assert [(n.start, n.end) for n in saved.tracks[1].notes] == list(zip(edges, edges[1:]))
+    assert saved.tracks[1].notes[0].pitch == 61
+    assert sung(score.convert(saved)["abc"]) == sung(abc)
+
+
+def test_only_the_chords_swing():
+    held = chord([60, 64, 67], 0, 320) + chord([67, 71, 74], 320, 1920)
+    data = song_of(("Vocal", 0, 0, line(SCALE[:4]), []), ("Chords", 2, 48, held, []))
+    abc = score.convert(data, "full")["abc"]
+    assert {n.start for n in smf.read(export.midi_of(abc)).tracks[-1].notes} == {0, 320}
 
 
 def test_notes_played_in_by_hand_are_rounded_to_sixteenths_and_the_node_says_so():

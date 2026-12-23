@@ -385,6 +385,26 @@ def update(key, note=None, family=False):
             SOUNDS.pop(key, None)
 
 
+def delete_many(keys):
+    """Delete exactly the confirmed recordings, or none if the selection is stale."""
+    if not isinstance(keys, list) or not keys:
+        raise ValueError("Select recordings to delete.")
+    selected = {valid(key) for key in keys}
+    if len(selected) != len(keys):
+        raise ValueError("Duplicate recording in selection.")
+    with LOCK:
+        with library() as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = dict(db.execute("SELECT id,family FROM songs"))
+            if not selected.issubset(rows):
+                raise ValueError("A recording is no longer available. Review the selection.")
+            if any(family in selected and key not in selected for key, family in rows.items()):
+                raise ValueError("Select all edits before deleting their original.")
+            db.executemany("DELETE FROM songs WHERE id=?", ((key,) for key in selected))
+        for key in selected:
+            SOUNDS.pop(key, None)
+
+
 def sound(key, selection=None):
     """A PCM16 WAV for playback or export. Only whole previews occupy the bounded RAM cache."""
     import numpy as np

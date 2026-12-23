@@ -157,7 +157,7 @@ for the corresponding node.
 | 11 | [Long song](#ace-flash-generate-song) | Bring the chorus back | Flash |
 | 12 | [Save a song](#ace-flash-save-song) | Save the mix, score, lyrics and settings together | Flash |
 | 13 | [Import audio](#ace-flash-import-audio) | Prepare a recording for Edit Track | Flash + SheetSage2 |
-| 14 | [Audio enhancer](#ace-flash-audio-enhancer) | Reduce metallic noise in a take | Audio, optional Hissyfilter |
+| 14 | [Audio enhancer](#ace-flash-audio-enhancer) | Compare a phrase before and after filtering at matched loudness | Audio, optional Hissyfilter |
 
 ## Nodes
 
@@ -193,9 +193,19 @@ empty. Check **Caption text** to see what the model will read.*
 After a run, open **Edit score** on Generate Song or Render Plan. Pick a part, drag a note to
 move it or pull its end to change its duration. Ctrl+click selects notes. Copy with Ctrl+C,
 click the destination bar and paste with Ctrl+V. Listen with the metronome or view the Notes
-and ABC tabs. **Save ABC** and **Save as MIDI** export the draft. **Apply** stores it in the
+and ABC tabs. **Save ABC**, **Save as MIDI** and **Save PNG** export the draft. **Apply** stores it in the
 workflow. Run again to render the entire song. The preview uses local instruments. Syllable
 positions are estimates.
+
+**Save PNG** downloads black sheet music on a white background. For a long score, the first
+page downloads immediately. Pick the next page beside the button and click **Save PNG** again.
+
+In the piano roll, choose **Eighth triplets**, **Sixteenth triplets** or **Swing 2:1**.
+Swing alternates a long eighth with a short one. Changing the grid keeps existing notes in
+place. On a straight grid the editor rewrites the draft using a finer ABC unit. **Load MIDI**
+and **Save as MIDI** preserve exact triplets and 2:1 swing. Other swing ratios and loose
+playing may be rounded. For editing in another program, use MIDI if it cannot read the
+extended ABC grid. Edit Track keeps the recording's original grid.
 
 ![The vocal piano roll with Russian syllables, chords and the chorus starting at bar seven](docs/score.jpg)
 
@@ -218,6 +228,12 @@ in D minor. This does not expand the piano roll's supported ABC syntax.
 Try **14 - Audio enhancer** on a saved recording. For a new song, connect
 **Generate Song > Audio Enhancer > Save Song**. Keep `generation_info` connected directly
 from Generate Song. The library keeps the original take.
+
+In example 14 the top player plays the full filtered track from `audio`. The bottom player
+uses `compare_ab`. Set `compare_start` in seconds and run the graph. Listen to eight seconds
+of the original, a half-second pause and the same passage with the filter. Near the end,
+the preview uses the last eight seconds or the entire clip if shorter. Only the preview
+matches loudness. To compare the voice alone, connect **Vocals Only** to `audio`.
 
 - Start with `strength=0.70`. The CPU filter targets recurring metallic noise on the 25 Hz Flash decoder grid.
 - Set `hissyfilter` above zero to run [Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter) first. Its author marks it for research and learning only.
@@ -464,6 +480,11 @@ an installed Qwen3-ASR helps locate repeated lines. To download a missing aligne
 Both run choices trigger all active outputs. Examples **8** and **13** use **Preview Audio**.
 Connect **Save Audio** to the **Edit Track** output to write the edited FLAC.
 
+After **Render**, click **Loop start** or **Loop end** to hear up to eight seconds around
+either boundary of the last rendered edit. Switch between **As it was** and the takes
+while the loop plays. After a cut, the player follows the corresponding boundary on each
+timeline. Click the active button again to stop. **Loop selected** repeats your own range.
+
 ![Track editing and selection export](docs/track.jpg)
 
 #### Saved songs
@@ -473,6 +494,11 @@ Turn off **Options > save_song** to disable automatic saving. The library stores
 lyrics, scores and generation settings under `ComfyUI/user/ace_music_flash/songs`. Allow about
 22 MiB per minute of 48 kHz stereo. The 8 GiB library stops accepting new songs when full.
 Clearing the separate 128 MiB playback cache leaves recordings intact.
+
+Click **Select** to mark individual takes or a whole song with all its edits. Changing the
+search clears the selection. **Select all shown** skips originals with hidden takes.
+Check the count and audio size before confirming **Delete selected**. If a new take arrives
+under a selected original during confirmation, the library rejects the entire deletion.
 
 ![Saved songs with grouped takes and waveforms](docs/songs.jpg)
 
@@ -611,6 +637,13 @@ acemusic ps
    then trim **score_abc** to the header and first whole bars. This preserves the score prefix
    and regenerates all audio. **cover** uses the source score with the new caption, lyrics and
    duration. If the song has no score, the service needs its own SheetSage2.
+
+For **retake audio**, **retake_duration** defaults to **0** and inherits the source settings.
+With [acemusic 0.3.4 or newer](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/tag/v0.3.4)
+and a source generated with **abc** off, you can shorten or extend the song. For example,
+**seconds = 8** and **retake_duration = 32** keep the opening eight seconds and target
+32 seconds in total. The target also sets the limit. The song may finish earlier.
+The existing **duration** field still applies to **generate** and **cover**.
 
 ![Stream with acemusic in ComfyUI](docs/service.jpg)
 

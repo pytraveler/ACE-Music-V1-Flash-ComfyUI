@@ -190,7 +190,7 @@ export function confirmed(text, { title = "", ok = "OK", cancel = "Cancel",
         }
         row.appendChild(yes);
         made.panel.appendChild(row);
-        yes.focus();
+        (danger ? no : yes).focus();
     });
 }
 

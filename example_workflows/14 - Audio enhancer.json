@@ -1,8 +1,8 @@
 {
   "id": "8bf80b1a-0c55-4822-b024-029ce73ac92b",
   "revision": 0,
-  "last_node_id": 5,
-  "last_link_id": 2,
+  "last_node_id": 6,
+  "last_link_id": 3,
   "nodes": [
     {
       "id": 1,
@@ -65,7 +65,7 @@
       ],
       "size": [
         325,
-        176
+        206
       ],
       "flags": {},
       "order": 1,
@@ -102,10 +102,18 @@
           "links": [
             2
           ]
+        },
+        {
+          "name": "compare_ab",
+          "type": "AUDIO",
+          "links": [
+            3
+          ]
         }
       ],
       "widgets_values": [
         0.7,
+        0.0,
         0.0
       ]
     },
@@ -135,6 +143,34 @@
       ],
       "outputs": [],
       "widgets_values": []
+    },
+    {
+      "id": 6,
+      "type": "PreviewAudio",
+      "pos": [
+        870,
+        342
+      ],
+      "size": [
+        370,
+        130
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAudio"
+      },
+      "inputs": [
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 3
+        }
+      ],
+      "outputs": [],
+      "widgets_values": [],
+      "title": "Compare - Original then filtered"
     }
   ],
   "links": [
@@ -151,6 +187,14 @@
       5,
       0,
       3,
+      0,
+      "AUDIO"
+    ],
+    [
+      3,
+      5,
+      1,
+      6,
       0,
       "AUDIO"
     ]

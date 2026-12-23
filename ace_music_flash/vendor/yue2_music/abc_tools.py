@@ -4,6 +4,7 @@
 Original, standard-library-only implementation. This is deliberately not a
 general ABC parser or a replacement for SheetSage2's native score serializer.
 All times are exact fractions of a quarter note. See references/abc-editing.md.
+ACE Flash modification: also accept integer grids based on thirds of sixteenths.
 """
 
 from __future__ import annotations
@@ -158,9 +159,10 @@ def parse(text: str) -> Score:
     fail(not lines[2].startswith("M:"), "Missing header M:")
     meter = meter_value(lines[2][2:])
     unit_match = re.fullmatch(r"L:1/([1-9][0-9]*)", lines[3])
-    fail(unit_match is None, "Expected L:1/<power of two>, usually L:1/32")
+    fail(unit_match is None, "Expected L:1/<denominator>, usually L:1/32")
     denominator = int(unit_match.group(1))
-    fail(denominator > 1024 or denominator & (denominator - 1) != 0, "Unsupported L: denominator")
+    base = denominator // 3 if denominator % 48 == 0 else denominator
+    fail(denominator > 1024 or base & (base - 1) != 0, "Unsupported L: denominator")
     unit = Fraction(1, denominator)
     tempo_match = re.fullmatch(r"Q:1/4=([1-9][0-9]*)", lines[4])
     fail(tempo_match is None, "Expected integer quarter-note tempo Q:1/4=<BPM>")

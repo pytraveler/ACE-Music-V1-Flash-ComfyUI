@@ -477,7 +477,27 @@ def test_a_score_already_that_fine_is_handed_back_untouched(name, text):
     assert notation.write(source, dict(sheet, unit=4))["abc"] == source
 
 
-@pytest.mark.parametrize("unit", [48, 64, 33])
+@pytest.mark.parametrize("unit", [48, 96])
+def test_triplet_rewrite_preserves_notes_ties_and_chords(unit):
+    text = sixteenths('"C"C4D4E4G4-|G4z12|')
+    sheet = notation.read(text)
+    for note in sheet["notes"]["Vocal"]:
+        note["start"] *= unit // 16
+        note["length"] *= unit // 16
+    out = notation.write(text, dict(sheet, unit=unit))
+    assert notation.read(out["abc"])["unit"] == unit
+    assert abc_tools.compare(abc_tools.parse(text), abc_tools.parse(out["abc"]))["match"]
+
+
+def test_straight_rests_on_the_triplet_grid_do_not_need_a_tuplet_bracket():
+    text = sixteenths("C2z8z6|")
+    sheet = notation.read(text)
+    sheet["notes"]["Vocal"][0]["length"] = 6
+    out = notation.write(text, dict(sheet, unit=48))
+    assert vocal_line(out["abc"]) == "C6z24z12z6|"
+
+
+@pytest.mark.parametrize("unit", [40, 64, 33, 192])
 def test_a_note_length_the_roll_does_not_offer_is_refused(unit):
     text = sixteenths("C4D4E4G4|")
     with pytest.raises(ValueError) as raised:

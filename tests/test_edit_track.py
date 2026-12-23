@@ -165,6 +165,29 @@ def test_export_recognized_and_cache_cleanup(audio, bits):
         songs.sound(key, (2, 1))
 
 
+def test_delete_many_is_atomic_and_keeps_unselected_previews(audio):
+    """A render finishing during confirmation must not disappear with its original."""
+    data, rate = songs.samples(audio)
+    key = songs.save(data, rate, {}, "input")
+    take = songs.save(data * .5, rate, {}, "edit", key)
+    other = songs.save(-data, rate, {}, "other")
+    songs.update(other, note="keep")
+    for row in (key, take, other):
+        songs.sound(row)
+    recent = songs.save(data * .25, rate, {}, "edit", key)
+    for ids in (None, [], key, [take, take], [take, "bad"], [take, None], [take, "0" * 64], [key, take]):
+        with pytest.raises(ValueError):
+            songs.delete_many(ids)
+        assert len(songs.listing()) == 4
+        assert set(songs.SOUNDS) == {key, take, other}
+    songs.delete_many([take, recent])
+    assert set(songs.SOUNDS) == {key, other}
+    last = songs.save(data * .75, rate, {}, "edit", key)
+    songs.delete_many([last, key])
+    assert set(songs.SOUNDS) == {other}
+    assert [(s["id"], s["note"]) for s in songs.listing()] == [(other, "keep")]
+
+
 def test_delete_single_and_family_with_notes(audio):
     data, rate = songs.samples(audio)
     key = songs.save(data, rate, {}, "input")
@@ -253,6 +276,20 @@ def test_track_compare_and_apply(tmp_path):
         assert.deepEqual(t.resumed,[5.5,7,section]);
         assert.equal(t.selection,section);
         assert.equal(t.view.from,3);
+        assert.deepEqual(t.seam(0),{edge:0, anchor:4, from:0, to:8});
+        assert.deepEqual(t.seam(1),{edge:1, anchor:7, from:3, to:11});
+        take.operations=[{op:'cut',start:5,end:8}];
+        take.seconds=17;
+        t.loop=t.seam(1);
+        t.sound={currentTime:5.5};
+        t.showTake(false,true);
+        assert.deepEqual(t.resumed,[8.5,null,{edge:1,anchor:8,from:4,to:12}]);
+        t.loop=t.resumed[2];
+        t.sound={currentTime:8.75};
+        t.showTake(true,true);
+        assert.deepEqual(t.resumed,[5.75,null,{edge:1,anchor:5,from:1,to:9}]);
+        take.operations=ops;
+        take.seconds=20;
         let questions=0, choice=false;
         globalThis.confirmed = async (_,options)=>{questions++;assert.ok(options.alternative);return choice};
         const calls=[];
@@ -298,7 +335,21 @@ def test_switch_to_cut_take_rebases_pending_edits(tmp_path):
     (tmp_path / "package.json").write_text('{"type":"module"}', encoding="ascii")
     script = """
         import assert from 'node:assert/strict';
-        import {remainingEdits, sourceSpan} from './aceflash_editlist.js';
+        import {remainingEdits, sourceSpan, seamLoop} from './aceflash_editlist.js';
+        const song={seconds:20,bars:[[0],[4],[8],[12],[16]]};
+        const at=(op,seconds=20,edge=1,report={})=>seamLoop(song,
+            {seconds,operations:[{op,start:1,end:19}]},report,true,edge);
+        assert.deepEqual(at("mute",20,0),{edge:0,anchor:1,from:0,to:8});
+        assert.deepEqual(at("mute"),{edge:1,anchor:19,from:12,to:20});
+        assert.deepEqual(at("cut",2),{edge:1,anchor:1,from:0,to:2});
+        assert.equal(at("words",20,1,{word_start:8,word_end:10}).anchor,10);
+        assert.equal(at("continue",34).anchor,20);
+        assert.equal(at("break",24).anchor,5);
+        assert.equal(seamLoop(song,{seconds:20,operations:[]},null,true,0),null);
+        assert.equal(seamLoop(song,{seconds:20,operations:[{op:'move',start:4,end:8,before:5}]},
+            null,true,0).anchor,12);
+        assert.equal(seamLoop(song,{seconds:14,operations:[{op:'cut',start:2,end:6},
+            {op:'cut',start:13,end:15}]},null,true,1).anchor,9);
         const cut = (start, end) => ({op:'cut', start, end, db:0});
         const done = [cut(2.4, 7.199999999999999)];
         const [start, end] = sourceSpan({from:12, to:14.4}, done);

@@ -84,6 +84,7 @@ preview, saved score sources and YAML synchronization.
 The ABC parser in ace_music_flash/vendor/yue2_music/abc_tools.py comes from
 [YuE](https://github.com/multimodal-art-projection/YuE), originally
 skills/yue2-music/scripts/abc_tools.py, Apache-2.0.
+This pack extends its unit length check to accept triplet grids.
 
 ## Preview piano
 

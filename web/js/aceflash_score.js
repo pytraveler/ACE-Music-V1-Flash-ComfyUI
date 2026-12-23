@@ -340,10 +340,7 @@ const CUT_NOTICE =
 const FINER = "finer";
 const FINER_LABEL = "Thirty-second notes (rewrites the score)";
 
-const FINER_NOTICE =
-    "The whole score is written again on thirty-second notes, because a grid step is one note " +
-    "length and the format has no fractions. Not a note moves, and the ABC tab shows the new " +
-    "text; Cancel still leaves the node as it was.";
+const SWING = "Swing 2:1";
 
 const SCORE_STYLE_ID = "aceflash-score-style";
 const SCORE_STYLE = `
@@ -398,7 +395,7 @@ const SCORE_STYLE = `
 .aceflash-s-status.aceflash-s-bad { color: #E08A8A; }
 .aceflash-s-status button { margin-left: 8px; padding: 1px 9px; font-size: 11px; }
 .aceflash-s-hint { font-size: 11px; line-height: 1.45; color: var(--descrip-text, #999); margin: 2px 0 0; }
-.aceflash-s-foot { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.aceflash-s-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .aceflash-s-foot button { font-size: 13px; padding: 6px 14px; }
 .aceflash-s-or { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-color, #444); }
 .aceflash-s-empty { margin: auto; padding: 40px 10px; text-align: center; font-size: 13px; line-height: 1.6;
@@ -911,6 +908,65 @@ class Player {
     }
 }
 
+async function scorePng(abcjs, text, page) {
+    const holder = element("div");
+    holder.style.cssText = "position:fixed;left:-10000px;top:0;width:1000px;color:black;visibility:hidden";
+    document.body.appendChild(holder);
+    const pages = [[]];
+    let height = 0;
+    try {
+        abcjs.renderAbc(holder, roll.forNotation(text), {
+            staffwidth: 940, oneSvgPerLine: true, paddingtop: 12, paddingbottom: 12,
+            wrap: { minSpacing: 1.4, maxSpacing: 2.5, preferredMeasuresPerLine: 4 },
+        });
+        for (const svg of holder.querySelectorAll("svg")) {
+            const box = svg.viewBox.baseVal;
+            const w = box.width || svg.width.baseVal.value;
+            const h = box.height || svg.height.baseVal.value;
+            if (!w || !h) continue;
+            const line = Math.ceil(1920 * h / w);
+            if (line > 12000) throw new Error("A staff is too large to export.");
+            if (height + line > 12000) {
+                pages.push([]);
+                height = 0;
+            }
+            if (!box.width) svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+            svg.setAttribute("width", "1920");
+            svg.setAttribute("height", String(line));
+            svg.style.color = "#000";
+            pages[pages.length - 1].push({ svg, height: line });
+            height += line;
+        }
+    } finally {
+        holder.remove();
+    }
+    const lines = pages[page];
+    if (!lines?.length) throw new Error("No notation on this page.");
+    const canvas = document.createElement("canvas");
+    canvas.width = 2000;
+    canvas.height = lines.reduce((total, line) => total + line.height, 80);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    let y = 40;
+    for (const line of lines) {
+        const source = new XMLSerializer().serializeToString(line.svg);
+        const url = URL.createObjectURL(new Blob([source], { type: "image/svg+xml" }));
+        try {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            context.drawImage(image, 40, y, 1920, line.height);
+            y += line.height;
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("The browser could not encode this page.");
+    return { blob, count: pages.length };
+}
+
 function selectControl(options, value, title, onChange) {
     const list = document.createElement("select");
     for (const [key, label] of options) {
@@ -1229,10 +1285,16 @@ class ScoreEditor {
         this.saveAbcButton = element("button", "", "Save ABC");
         this.saveAbcButton.title = "Download the current score before applying changes.";
         this.saveAbcButton.addEventListener("click", () => this.saveAbc());
+        this.pngButton = element("button", "", "Save PNG");
+        this.pngButton.title = "Download the current sheet music in black on white. Long scores have a page selector.";
+        this.pngButton.addEventListener("click", () => this.savePng());
+        this.pngPage = element("span");
+        this.pngPage.hidden = true;
         this.keepWords = checkControl(KEEP_LABEL, false, KEEP_TOOLTIP);
         this.keepWords.holder.hidden = Boolean(this.track || this.source);
         this.keepWords.box.addEventListener("change", () => this.keepChanged());
-        foot.append(this.writeButton, this.resetButton, this.saveAbcButton, this.saveButton, element("span", "aceflash-s-grow"),
+        foot.append(this.writeButton, this.resetButton, this.saveAbcButton, this.saveButton,
+            this.pngPage, this.pngButton, element("span", "aceflash-s-grow"),
             this.keepWords.holder, cancel, this.applyButton);
         panel.appendChild(foot);
 
@@ -1864,6 +1926,8 @@ class ScoreEditor {
         this.resetButton.disabled = !this.planScore && !this.fromBox;
         this.saveAbcButton.disabled = !this.textBox.value.trim();
         this.saveButton.disabled = !(this.current || "").trim();
+        this.pngButton.disabled = this.drawingPng || !this.textBox.value.trim();
+        if (this.pngText !== this.current?.trim()) this.pngPage.hidden = true;
     }
 
     showTab(id) {
@@ -1891,15 +1955,27 @@ class ScoreEditor {
         const choices = roll.snapChoices(sheet.per_quarter);
         const preferred = choices.find((choice) => choice.name === prefer) || choices[0];
         this.snap = preferred ? preferred.ticks : 1;
-        const options = choices.map((choice) => [String(choice.ticks), choice.name]);
-        if (sheet.unit < roll.FINEST && !this.track) options.push([FINER, FINER_LABEL]);
-        const list = selectControl(options, String(this.snap),
-            "The grid notes snap to while drawing, moving and stretching.", (value) => {
-                if (value === FINER) {
-                    this.finerGrid();
+        this.swing = preferred?.name === SWING;
+        this.lastLength = 0;
+        const options = choices.map(({ name }) => [name, name]);
+        if (!this.track) {
+            if (sheet.unit % 32) options.push([FINER, FINER_LABEL]);
+            if (sheet.unit <= roll.FINEST) {
+                for (const { name } of roll.SNAPS.slice(4)) options.push([name, name + " (rewrites the score)"]);
+            }
+        }
+        const list = selectControl(options, preferred?.name,
+            "Snap notes and chords. Swing divides a quarter into a long and a short eighth (2:1).", (value) => {
+                const choice = choices.find(({ name }) => name === value);
+                if (!choice) {
+                    list.disabled = true;
+                    const unit = sheet.unit % 3 === 0 || sheet.unit === 32 ? 96 : value === FINER ? 32 : 48;
+                    this.finerGrid(unit, value === FINER ? "Thirty-second notes" : value);
                     return;
                 }
-                this.snap = Number(value);
+                this.snap = choice.ticks;
+                this.swing = choice.name === SWING;
+                this.lastLength = 0;
                 this.draw();
             });
         list.className = "aceflash-s-snap";
@@ -1953,18 +2029,25 @@ class ScoreEditor {
         if (!this.isClosed && this.sheet) this.moved = moved;
     }
 
-    async finerGrid() {
-        if (!this.sheet || this.sheet.unit >= roll.FINEST) return;
-        const factor = roll.FINEST / this.sheet.unit;
+    async finerGrid(unit, prefer) {
+        if (!this.sheet || this.track) return;
+        const factor = unit / this.sheet.unit;
         const zoom = this.pxPerTick / factor;
         const at = this.tick0 * factor;
-        this.setStatus("Writing the score again on thirty-second notes\u2026");
-        const asked = roll.scaledModel(this.model, factor, roll.FINEST);
+        this.setStatus("Preparing the new grid\u2026");
+        clearTimeout(this.writeTimer);
+        this.writePending = false;
+        const asked = roll.scaledModel(this.model, factor, unit);
         const sequence = ++this.writeSequence;
         const { ok, payload } = await ask(WRITE_ROUTE, { abc: this.base, sheet: roll.sheetOf(asked) });
-        if (this.isClosed || sequence !== this.writeSequence) return;
+        if (this.isClosed) return;
+        if (sequence !== this.writeSequence || this.writePending) {
+            this.fillSnap(this.sheet, "Eighth notes");
+            return;
+        }
         if (!ok || !payload.ok) {
             this.fillSnap(this.sheet, "Eighth notes");
+            if (this.model !== this.good) this.scheduleWrite();
             this.setStatus(payload.error || "The score could not be written on a finer grid.", true);
             return;
         }
@@ -1974,11 +2057,13 @@ class ScoreEditor {
         this.history = new roll.History();
         this.notesDrawn = null;
         if (document.activeElement !== this.textBox) this.textBox.value = payload.abc;
-        this.adopt(payload.sheet, false, "Thirty-second notes");
+        this.clearPicks();
+        this.adopt(payload.sheet, false, prefer);
         this.pxPerTick = zoom;
         this.tick0 = at;
         this.clampView();
-        this.notice = FINER_NOTICE;
+        this.notice = "The ABC grid is now 1/" + unit + ". Existing notes keep their timing. Cancel discards this change.";
+        this.setStatus(prefer);
         this.showDescription();
         this.draw();
     }
@@ -2152,7 +2237,9 @@ class ScoreEditor {
             const beat = (sheet.per_quarter * 4) / den;
             if (this.snap * px >= 7) {
                 c.fillStyle = SKIN.snap;
-                for (let t = bar.start + this.snap; t < bar.start + bar.length; t += this.snap) {
+                for (let t = roll.snapDown(bar.start, this.snap, this.swing);
+                     t < bar.start + bar.length; t += roll.snapSpan(t, this.snap, this.swing)) {
+                    if (t <= bar.start) continue;
                     c.fillRect(Math.round(this.x(t)), top, 1, H - top);
                 }
             }
@@ -2605,15 +2692,16 @@ class ScoreEditor {
             return;
         }
         if (this.barLocked(tick)) return;
-        const start = keys.alt ? Math.floor(tick) : roll.snapDown(tick, this.snap);
+        const start = keys.alt ? Math.floor(tick) : roll.snapDown(tick, this.snap, this.swing);
         const under = this.model.notes[this.part].find((note) => note.start <= start && start < note.start + note.length);
         if (under) {
             this.offerChord(under, start, pitch);
             return;
         }
         const room = roll.roomAt(this.model, this.part, start, this.sheet.total);
+        const length = this.swing ? roll.snapSpan(start, this.snap, true) : this.lastLength || this.snap;
         const placed = room
-            ? roll.addNote(this.model, this.part, start, Math.min(this.lastLength || this.snap, room), pitch, this.sheet.total)
+            ? roll.addNote(this.model, this.part, start, Math.min(length, room), pitch, this.sheet.total)
             : null;
         if (!placed) {
             this.setStatus("The song ends before that point.", true);
@@ -2724,7 +2812,7 @@ class ScoreEditor {
             this.draw();
             return;
         }
-        const start = keys.alt ? Math.floor(tick) : roll.snapDown(tick, this.snap);
+        const start = keys.alt ? Math.floor(tick) : roll.snapDown(tick, this.snap, this.swing);
         if (start < 0 || start >= this.sheet.total) {
             this.setStatus("The song ends before that point.", true);
             return;
@@ -2748,7 +2836,8 @@ class ScoreEditor {
         const alt = roll.modifiersOf(event).alt;
         const step = alt ? 1 : this.snap;
         if (drag.mode === "chord") {
-            let ticks = alt ? Math.round(tick - drag.tick) : roll.snapTo(tick - drag.tick, this.snap);
+            let ticks = alt ? Math.round(tick - drag.tick)
+                : roll.snapMove(drag.start, tick - drag.tick, this.snap, this.swing);
             const semitones = pitch - drag.pitch;
             let moved;
             if (drag.starts.length > 1) {
@@ -2757,6 +2846,7 @@ class ScoreEditor {
                 const room = roll.chordRoom(drag.base, drag.start, total);
                 const low = drag.start - Math.floor((drag.start - room.low) / step) * step;
                 const high = drag.start + Math.floor((room.high - drag.start) / step) * step;
+                if (this.swing && !alt && (drag.start + ticks < low || drag.start + ticks > high)) return;
                 ticks = clamp(drag.start + ticks, low, high) - drag.start;
                 moved = drag.drawn
                     ? roll.setChord(drag.from, drag.start + ticks, roll.chordByDegree(pitch, roll.keyAt(this.sheet, drag.start + ticks)))
@@ -2772,10 +2862,11 @@ class ScoreEditor {
             }
         } else if (drag.mode === "edge") {
             const room = roll.chordRoom(drag.from, drag.start, total);
-            const low = Math.ceil(room.low / step) * step;
-            const high = Math.floor(room.high / step) * step;
-            const at = alt ? Math.round(tick) : roll.snapTo(tick, this.snap);
-            const to = low <= high ? clamp(at, low, high) : clamp(Math.round(tick), room.low, room.high);
+            const low = roll.snapDown(room.low - 1, step, this.swing && !alt);
+            const first = low + roll.snapSpan(low, step, this.swing && !alt);
+            const high = roll.snapDown(room.high, step, this.swing && !alt);
+            const at = alt ? Math.round(tick) : roll.snapTo(tick, this.snap, this.swing);
+            const to = first <= high ? clamp(at, first, high) : clamp(Math.round(tick), room.low, room.high);
             const moved = roll.moveChord(drag.from, this.sheet, drag.start, to - drag.start, 0);
             if (!moved) return;
             this.working = moved;
@@ -2910,7 +3001,7 @@ class ScoreEditor {
     }
 
     movePlayhead(tick) {
-        const at = clamp(roll.snapDown(tick, this.snap), 0, this.sheet.total);
+        const at = clamp(roll.snapDown(tick, this.snap, this.swing), 0, this.sheet.total);
         const wasPlaying = this.player.playing;
         this.stopPlaying();
         this.playhead = at;
@@ -3055,7 +3146,8 @@ class ScoreEditor {
             this.chordDragged(event, tick, pitch);
         } else if (this.drag.mode === "move") {
             const ticks = roll.modifiersOf(event).alt ? Math.round(tick - this.drag.tick)
-                : roll.snapTo(tick - this.drag.tick, this.snap);
+                : roll.snapMove(this.noteById(this.drag.base, this.drag.ids[0])?.note.start ?? this.drag.tick,
+                    tick - this.drag.tick, this.snap, this.swing);
             const semitones = pitch - this.drag.pitch;
             const moved = this.both
                 ? roll.moveTogether(this.drag.base, this.drag.ids, this.drag.chords, ticks, semitones, total)
@@ -3070,7 +3162,7 @@ class ScoreEditor {
                 }
             }
         } else if (this.drag.mode === "resize") {
-            const end = roll.modifiersOf(event).alt ? Math.round(tick) : roll.snapTo(tick, this.snap);
+            const end = roll.modifiersOf(event).alt ? Math.round(tick) : roll.snapTo(tick, this.snap, this.swing);
             const stretched = roll.stretchNote(this.drag.from, this.part, this.drag.id, Math.max(1, end - this.drag.start), total);
             if (stretched) {
                 this.working = stretched;
@@ -3203,9 +3295,13 @@ class ScoreEditor {
             else this.commit(next);
             return;
         }
+        const anchor = this.swing && ["ArrowLeft", "ArrowRight"].includes(event.key) ? this.pickedClip()?.first ?? 0 : 0;
+        const left = roll.snapDown(anchor - 1, this.snap, this.swing);
+        const floor = roll.snapDown(anchor, this.snap, this.swing);
+        const right = floor + roll.snapSpan(floor, this.snap, this.swing);
         const moves = {
             ArrowUp: [0, event.shiftKey || ctrl ? 12 : 1], ArrowDown: [0, event.shiftKey || ctrl ? -12 : -1],
-            ArrowLeft: [-this.snap, 0], ArrowRight: [this.snap, 0],
+            ArrowLeft: [left - anchor, 0], ArrowRight: [right - anchor, 0],
         };
         if (moves[event.key]) {
             event.preventDefault();
@@ -3274,7 +3370,12 @@ class ScoreEditor {
         }
         const total = this.sheet.total;
         const at = this.playhead >= total ? total : this.sheet.bars[roll.barAt(this.sheet, this.playhead)].start;
-        this.placeClip(CLIP, at, "Pasted");
+        const clip = roll.clipOnGrid(CLIP, this.sheet.unit);
+        if (!clip) {
+            this.setStatus("The copied rhythm needs a finer grid. Choose a matching grid before pasting.", true);
+            return;
+        }
+        this.placeClip(clip, at, "Pasted");
     }
 
     duplicatePicked() {
@@ -3431,7 +3532,7 @@ class ScoreEditor {
     chordAt(tick, px) {
         if (this.barLocked(tick)) return;
         const found = this.chordUnder(px);
-        const start = found ? found.start : clamp(roll.snapDown(tick, this.snap), 0, this.sheet.total - 1);
+        const start = found ? found.start : clamp(roll.snapDown(tick, this.snap, this.swing), 0, this.sheet.total - 1);
         this.openChordInput(start, found ? found.name : "");
     }
 
@@ -3855,13 +3956,53 @@ class ScoreEditor {
         setTimeout(() => URL.revokeObjectURL(link.href), 2000);
     }
 
-    async saveMidi() {
+    async savePng() {
+        if (this.drawingPng) return;
+        this.drawingPng = true;
+        this.pngButton.disabled = true;
+        try {
+            const text = await this.exportText();
+            if (!text) return;
+            this.setStatus("Drawing the score\u2026");
+            const page = this.pngText === text ? Number(this.pngPage.firstChild?.value || 0) : 0;
+            const { blob, count } = await scorePng(await loadAbcjs(), text, page);
+            if (this.isClosed) return;
+            this.pngText = text;
+            if (count > 1) {
+                const choices = Array.from({ length: count }, (_, i) => [i, "Page " + (i + 1) + " / " + count]);
+                this.pngPage.replaceChildren(selectControl(choices, page, "PNG page", () => {}));
+            }
+            this.pngPage.hidden = count === 1;
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            const suffix = count > 1 ? "-" + String(page + 1).padStart(2, "0") : "";
+            link.download = roll.midiFileName(this.node.title).replace(/\.mid$/, suffix + ".png");
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+            this.setStatus("Saved " + link.download + (count > 1 ? ". Choose another page beside Save PNG." : ""));
+        } catch (error) {
+            this.setStatus("The PNG could not be saved. " + error.message, true);
+        } finally {
+            this.drawingPng = false;
+            this.refresh();
+        }
+    }
+
+    async exportText() {
         if (this.chordInput) this.chordInput.finish(true);
         if (this.sectionInput) this.sectionInput.finish(true);
-        if (this.readTimer) await this.readTyped();
-        if (this.writePending) await this.write();
+        if ((this.tab === "abc" || this.readTimer || this.typedProblem) && !await this.readTyped()) return;
+        if (this.writePending || this.model !== this.good) {
+            const requested = this.model;
+            await this.write();
+            if (this.good !== requested || this.writePending) return;
+        }
         if (this.isClosed) return;
-        const text = (this.current || "").trim();
+        return (this.current || "").trim();
+    }
+
+    async saveMidi() {
+        const text = await this.exportText();
         if (!text) return;
         const { ok, payload } = await ask(MIDI_ROUTE, { abc: text });
         if (this.isClosed) return;

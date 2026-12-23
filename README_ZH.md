@@ -136,7 +136,7 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 | 11 | [Long song](#ace-flash-generate-song) | 生成带重复副歌的长歌 | Flash |
 | 12 | [Save a song](#ace-flash-save-song) | 一起保存音频、乐谱、歌词和生成参数 | Flash |
 | 13 | [Import audio](#ace-flash-import-audio) | 为 Edit Track 准备录音 | Flash + SheetSage2 |
-| 14 | [Audio enhancer](#ace-flash-audio-enhancer) | 减轻金属杂音 | 音频，可选 Hissyfilter |
+| 14 | [Audio enhancer](#ace-flash-audio-enhancer) | 以相同响度对比滤波前后的片段 | 音频，可选 Hissyfilter |
 
 ## 节点
 
@@ -162,7 +162,11 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 
 #### 乐谱编辑器
 
-运行后在 Generate Song 或 Render Plan 上点击 **Edit score**。拖动音符或其边缘来改变音高、位置和时值。按住 Ctrl 点击选择音符，Ctrl+C 复制，点击目标小节后 Ctrl+V 粘贴。可用节拍器试听，也可查看五线谱和 ABC。**Save ABC** 和 **Save as MIDI** 导出草稿。**Apply** 将修改写入工作流，重新运行会生成整首歌。试听使用本地乐器，音节位置仅供参考。
+运行后在 Generate Song 或 Render Plan 上点击 **Edit score**。拖动音符或其边缘来改变音高、位置和时值。按住 Ctrl 点击选择音符，Ctrl+C 复制，点击目标小节后 Ctrl+V 粘贴。可用节拍器试听，也可查看五线谱和 ABC。**Save ABC**、**Save as MIDI** 和 **Save PNG** 可导出草稿。**Apply** 将修改写入工作流，重新运行会生成整首歌。试听使用本地乐器，音节位置仅供参考。
+
+**Save PNG** 可下载白底黑色五线谱。长乐谱会先下载第一页，在按钮旁选择其他页码后再次点击 **Save PNG**。
+
+钢琴卷帘可选八分三连音（**Eighth triplets**）、十六分三连音（**Sixteenth triplets**）或 **Swing 2:1**。摇摆节奏中每对八分音符的前一个时值是后一个的两倍。切换网格时已有音符的位置保持不变，编辑器会按需细分 ABC 草稿的时间单位。**Load MIDI** 和 **Save as MIDI** 可保留精确的三连音和 2:1 摇摆节奏。其他摇摆比例或自由演奏可能会被量化。如果其他软件无法读取扩展的 ABC 网格，请使用 MIDI。Edit Track 保留原录音的网格。
 
 ![钢琴卷帘中的人声音节和和弦，副歌从第七小节开始](docs/score.jpg)
 
@@ -177,6 +181,8 @@ python -m pip install -r ComfyUI/custom_nodes/ACE-Music-V1-Flash/requirements.tx
 ![ACE Flash Audio Enhancer](docs/enhancer.jpg)
 
 用 **14 - Audio enhancer** 处理已有录音。生成新歌时，连接 **Generate Song > Audio Enhancer > Save Song**。将 `generation_info` 直接从 Generate Song 接到 Save Song。曲库保留原始版本。
+
+示例 14 的上方播放器通过 `audio` 播放完整的处理结果。下方播放器连接 `compare_ab`。将 `compare_start` 设为片段的起始秒数并运行工作流。先播放 8 秒原音，停顿半秒，再播放处理后的同一片段。接近结尾时取最后 8 秒，不足 8 秒则播放整段。只有对比试听会匹配响度。若想单独比较人声，请将 **Vocals Only** 接到 `audio` 输入。
 
 - 建议从 `strength=0.70` 开始。CPU 滤波器减弱与 Flash 解码器 25 Hz 网格有关的周期性杂音。
 - 将 `hissyfilter` 设为大于零时，先运行 [Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter)。作者标注仅供研究和学习。首次使用会将 `hissyfilter.safetensors`（0.95 MB）下载到 `models/ace_music_flash` 并校验 SHA-256。连接 Options 设置 `device` 或 `download=off`。[权重许可](NOTICE.md)。
@@ -305,11 +311,19 @@ Transcribe 的 `score_model` 默认使用合并的 BF16 权重。选择 **SheetS
 
 两种运行方式都会执行整个工作流和所有启用的输出节点。示例 **8** 和 **13** 使用 **Preview Audio**。要将编辑结果保存为 FLAC，请将 **Save Audio** 连接到 **Edit Track** 的输出。
 
+点击 **Render** 后，用 **Loop start** 或 **Loop end** 循环试听上次渲染的最后一处编辑起点或终点前后最多八秒的音频。
+播放时可在 **As it was** 与不同版本间切换。剪切后，播放器会按各版本的对应剪切点调整位置。
+再次点击当前按钮即可停止。**Loop selected** 仍可循环播放手动选中的范围。
+
 ![音轨编辑与片段导出](docs/track.jpg)
 
 #### 已保存的歌曲
 
 Generate Song、Render Plan 和 Decode Latents 默认在 `ComfyUI/user/ace_music_flash/songs` 保存音频、歌词、乐谱与生成参数。可通过 **Options > save_song** 关闭自动保存。48 kHz 立体声每分钟约占 22 MiB。资料库达到 8 GiB 后停止写入。清除独立的 128 MiB 播放缓存不会删除录音。
+
+点击 **Select** 可勾选单独的版本，或选中原曲及其全部编辑版本。更改搜索条件会清空选择。
+如果搜索隐藏了部分版本，**Select all shown** 会跳过对应的原曲。确认 **Delete selected** 前请核对录音数量和音频大小。
+若确认期间选中的原曲新增了版本，整个删除操作会取消。
 
 ![已保存的歌曲和各版本的波形](docs/songs.jpg)
 
@@ -378,6 +392,11 @@ acemusic ps
 2. 运行 **7 - Stream with acemusic**，点击 **Listen** 试听。最终混音会从当前播放位置继续。**Stop listening** 只停止播放。**Pause** 和 **Resume** 控制生成，暂停时仍占用 ComfyUI 队列。Interrupt 停止当前会话。**audio** 输出来自最终的 48 kHz 立体声 WAV。
 3. 打开 **save_song** 可在本地保留音频和会话 ID。如果本地保存失败，节点仍会输出 **audio** 和会话 ID，**song_key** 为空，**generation_info** 中会显示警告。选择 **retake audio**，在 **Saved songs** 中双击服务生成的歌曲，设置 **seconds** 并更改种子。服务保留开头，按原设置重新生成后半段。实际切点见 **generation_info > fork > seconds**。最终响度可能不同。
 4. 如需保留开头的乐谱，请启用 **abc** 生成原曲。先选 **retake score**，再选择原曲，在 **score_abc** 中保留原始头部和开头完整的小节。服务将重新生成全部音频。**cover** 根据原谱及新的描述、歌词和时长翻唱。无乐谱时，服务需要单独安装 SheetSage2。
+
+在 **retake audio** 模式下，**retake_duration = 0** 沿用原曲设置。
+使用 [acemusic 0.3.4 或更高版本](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/tag/v0.3.4)
+时，若原曲生成时关闭了 **abc**，可以缩短或延长歌曲。例如 **seconds = 8** 和 **retake_duration = 32**
+会保留开头八秒，整首歌的目标时长和上限均为 32 秒。歌曲可能提前结束。原有的 **duration** 仍用于 **generate** 和 **cover**。
 
 ![在 ComfyUI 中流式试听](docs/service.jpg)
 

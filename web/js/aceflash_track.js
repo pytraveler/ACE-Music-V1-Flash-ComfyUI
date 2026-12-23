@@ -256,7 +256,16 @@ function chooseSong(node) {
         openPicked(node);
     }, (gone) => {
         if (!gone.includes(nodeSong(node))) {
-            if (gone.includes(node.__aceflashTrackDrawn?.take?.id)) forgetTake(node);
+            const plan = nodeList(node);
+            if (gone.includes(plan.take)) writeList(node, plan.edits);
+            const drawn = node.__aceflashTrackDrawn;
+            if (gone.includes(drawn?.take?.id)) {
+                forgetTake(node);
+            } else if (drawn?.takes?.some(t => gone.includes(t.id))) {
+                drawn.takes = drawn.takes.filter(t => !gone.includes(t.id));
+                if (gone.includes(drawn.best)) drawn.best = null;
+                node.__aceflashTrackWindow?.paintTakes();
+            }
             return;
         }
         setWidgetValue(node, SONG, "");
@@ -507,6 +516,15 @@ class TrackWindow {
         this.loopButton.setAttribute("aria-pressed", "false");
         this.loopButton.addEventListener("click", () => this.loopPick());
         top.appendChild(this.loopButton);
+        this.seamButtons = ["Loop start", "Loop end"].map((text, edge) => {
+            const button = element("button", "", text);
+            button.title = "Repeat 8 seconds around the " + (edge ? "end" : "start")
+                + " of the last rendered edit. Switch takes to compare. Click again to stop.";
+            button.setAttribute("aria-pressed", "false");
+            button.onclick = () => this.loopSeam(edge);
+            top.appendChild(button);
+            return button;
+        });
         this.exportButton = element("button", "", "Export selected");
         this.exportButton.title = "Download the selected part of the track as a WAV.";
         this.exportButton.addEventListener("click", () => this.exportPick());
@@ -680,7 +698,7 @@ class TrackWindow {
         this.canvas.addEventListener("wheel", (event) => this.wheeled(event), { passive: false });
         panel.addEventListener("keydown", (event) => {
             if (event.key !== " " && event.code !== "Space") return;
-            if (typing(event.target) || event.target === this.loopButton
+            if (typing(event.target) || event.target === this.loopButton || this.seamButtons.includes(event.target)
                 || event.target === this.exportButton) return;
             event.preventDefault();
             this.togglePlay();
@@ -858,7 +876,12 @@ class TrackWindow {
         this.paintWords();
         this.refresh();
         if (playing) {
-            this.playSong(this.playhead, sameTimeline ? until : null, sameTimeline ? loop : null);
+            const seam = loop?.edge != null ? this.seam(loop.edge) : null;
+            if (seam) {
+                this.playSong(seam.anchor + (at - loop.anchor), null, seam);
+            } else {
+                this.playSong(this.playhead, sameTimeline ? until : null, sameTimeline ? loop : null);
+            }
             this.trailing = trailing;
         }
     }
@@ -1240,7 +1263,7 @@ class TrackWindow {
         this.slider.disabled = !this.view;
         this.clearButton.disabled = !this.selection;
         this.playPickButton.disabled = this.exportButton.disabled = !this.selection;
-        this.loopButton.disabled = !this.selection && !this.loop;
+        this.paintLoops();
         this.pickLabel.textContent = this.selection
             ? list.describeSelection(this.selection, !this.snap.checked || !this.hasScore()) : "Nothing selected";
         const {edits, error} = nodeList(this.node);
@@ -1866,7 +1889,7 @@ class TrackWindow {
             this.player.__aceflashWanted = null;
         }
         if (this.playButton) this.playButton.textContent = "Play";
-        this.loopButton?.setAttribute("aria-pressed", "false");
+        this.paintLoops();
     }
 
     dropSound() {
@@ -1921,8 +1944,32 @@ class TrackWindow {
         this.playSong(this.selection.from, this.selection.to);
     }
 
+    seam(edge) {
+        const take = this.payload?.take;
+        if (!take) return null;
+        const report = this.payload.takes?.find(row => row.id === take.id);
+        return list.seamLoop(this.payload.song, take, report, this.edited, edge);
+    }
+
+    paintLoops() {
+        if (!this.loopButton) return;
+        const selected = this.loop && this.loop.edge == null;
+        this.loopButton.disabled = !this.selection && !selected;
+        this.loopButton.setAttribute("aria-pressed", String(Boolean(selected)));
+        this.seamButtons.forEach((button, edge) => {
+            button.disabled = !this.seam(edge);
+            button.setAttribute("aria-pressed", String(this.loop?.edge === edge));
+        });
+    }
+
+    loopSeam(edge) {
+        if (this.loop?.edge === edge) return this.stopSound();
+        const seam = this.seam(edge);
+        if (seam) this.playSong(seam.from, null, seam);
+    }
+
     loopPick() {
-        if (this.loop) {
+        if (this.loop && this.loop.edge == null) {
             this.stopSound();
         } else if (this.selection) {
             this.playSong(this.selection.from, null, this.selection);
@@ -1989,7 +2036,7 @@ class TrackWindow {
         this.trailing = true;
         this.hushSound();
         this.playButton.textContent = "Stop";
-        this.loopButton.setAttribute("aria-pressed", String(Boolean(loop)));
+        this.paintLoops();
         this.follow(sound, mine);
         this.armStop();
         const going = sound.play();

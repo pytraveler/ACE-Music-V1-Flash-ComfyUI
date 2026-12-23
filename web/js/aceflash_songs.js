@@ -243,7 +243,8 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
     panel.classList.add("aceflash-songs");
 
     panel.appendChild(element("h3", "aceflash-s-title", "Saved songs"));
-    panel.appendChild(element("div", "aceflash-s-note", service ? "Choose an acemusic recording for a retake or cover." : HELD));
+    const help = element("div", "aceflash-s-note");
+    panel.appendChild(help);
     if (joined) panel.appendChild(element("div", "aceflash-s-warn", JOINED));
 
     const find = document.createElement("input");
@@ -257,6 +258,12 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
     const sweep = element("button", "", "Clear playback cache");
     sweep.title = "Remove cached previews from memory. All recordings remain in Saved songs.";
     keepRow.appendChild(keepSaid);
+    const select = element("button", "", "Select");
+    select.disabled = true;
+    const all = element("button", "", "Select all shown");
+    const remove = element("button", "aceflash-s-delete", "Delete selected");
+    all.hidden = remove.hidden = true;
+    keepRow.append(all, remove, select);
     keepRow.appendChild(sweep);
     panel.appendChild(keepRow);
 
@@ -286,6 +293,54 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
     let writing = "";
     let busy = false;
     let struck = { key: "", at: 0 };
+    let selecting = false;
+    const checked = new Set();
+    const boxes = new Map();
+
+    function toggleSelection() {
+        selecting = !selecting;
+        struck = { key:"", at:0 };
+        checked.clear();
+        draw();
+    }
+
+    function mark(row, kids, enabled) {
+        const box = element("input", "aceflash-s-check");
+        box.type = "checkbox";
+        box.disabled = busy || !enabled;
+        box.title = !enabled ? "Clear the search to select this whole song."
+            : kids.length ? "Select this song and all its edits" : "Select this recording";
+        box.setAttribute("aria-label", box.title + " " + (row.note || row.style) + " " + when(born(row)));
+        boxes.set(row.key, {box, kids});
+        box.onclick = event => event.stopPropagation();
+        box.onchange = () => {
+            for (const item of [row, ...kids]) {
+                if (box.checked) checked.add(item.key);
+                else checked.delete(item.key);
+            }
+            if (!box.checked) checked.delete(row.root);
+            paintSelection();
+        };
+        return box;
+    }
+
+    function paintSelection() {
+        let count = 0;
+        for (const [key, {box, kids}] of boxes) {
+            if (!box.disabled) count++;
+            box.checked = checked.has(key);
+            box.indeterminate = !box.checked && kids.some(kid => checked.has(kid.key));
+        }
+        select.textContent = selecting ? "Cancel" : "Select";
+        select.disabled = busy || !rows.length;
+        sweep.hidden = selecting;
+        all.hidden = remove.hidden = !selecting;
+        all.disabled = busy || !count;
+        all.textContent = checked.size && checked.size === count ? "Clear selection" : "Select all shown";
+        remove.disabled = busy || !checked.size;
+        const bytes = rows.reduce((sum, row) => sum + (checked.has(row.key) ? row.size : 0), 0);
+        remove.textContent = checked.size ? "Delete selected (" + checked.size + DOT + size(bytes) + ")" : "Delete selected";
+    }
 
     function tell(shown) {
         const row = shown.find((one) => one.key === picked);
@@ -307,7 +362,8 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
     }
 
     function openable(row) {
-        return Boolean(row) && (!service || row.service_mode) && !busy && matches(row, find.value.trim().toLowerCase());
+        return Boolean(row) && (!service || row.service_mode) && !busy && !selecting
+            && matches(row, find.value.trim().toLowerCase());
     }
 
     function take() {
@@ -371,7 +427,7 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
         return tag;
     }
 
-    function acts(row, whole) {
+    function acts(row, whole, canDelete = true) {
         const box = element("span", "aceflash-s-acts");
         const playing = !player.paused && player.dataset.key === row.key;
         const listen = iconButton(playing ? "\u25a0" : "\u25b6", playing ? "Stop" : "Play", async () => {
@@ -385,22 +441,30 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
             draw();
         });
         box.appendChild(listen);
+        if (selecting) return box;
         const pencil = iconButton("\u270e", row.note ? NOTE_AGAIN : NOTE_NEW, () => {
             writing = row.key;
             draw();
         });
         box.appendChild(pencil);
         const bin = iconButton("\u2715", whole ? DROP_ALL : DROP_ONE, () => erase(row, whole));
+        if (!canDelete) {
+            bin.disabled = true;
+            bin.title = "Clear the search before deleting the whole song.";
+        }
         bin.classList.add("aceflash-s-bin");
         box.appendChild(bin);
         return box;
     }
 
-    function headRow(line, shownKids, forced) {
+    function headRow(line, shownKids, forced, matched) {
         const row = line.head;
-        const box = element("div", "aceflash-s-row" + (row.key === picked ? " aceflash-s-picked" : ""));
+        const box = element("div", "aceflash-s-row" + (!selecting && row.key === picked ? " aceflash-s-picked" : ""));
         const head = element("div", "aceflash-s-head");
-        if (shownKids.length) {
+        const complete = matched && shownKids.length === line.kids.length;
+        if (selecting) {
+            head.appendChild(mark(row, shownKids, complete));
+        } else if (shownKids.length) {
             const turn = element("button", "aceflash-s-turn",
                 forced || unfolded === line.id ? "\u25be" : "\u25b8");
             turn.title = forced || unfolded === line.id ? SHUT_IT : OPEN_IT;
@@ -419,7 +483,7 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
             head.appendChild(element("span", "aceflash-s-count", shownKids.length === 1
                 ? "1 edit" : shownKids.length + " edits"));
         }
-        head.appendChild(acts(row, true));
+        head.appendChild(acts(row, true, complete));
         box.appendChild(head);
         box.appendChild(element("div", "aceflash-s-style", row.style || "no style given"));
         const sung = element("div", "aceflash-s-words", words(row));
@@ -427,6 +491,7 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
         box.appendChild(sung);
         box.appendChild(element("div", "aceflash-s-facts", facts(row)));
         box.addEventListener("click", () => {
+            if (selecting) return boxes.get(row.key).box.click();
             if (struckTwice(row)) return;
             unfolded = line.id;
             pick(row);
@@ -435,8 +500,9 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
     }
 
     function kidRow(row) {
-        const box = element("div", "aceflash-s-kid" + (row.key === picked ? " aceflash-s-picked" : ""));
+        const box = element("div", "aceflash-s-kid" + (!selecting && row.key === picked ? " aceflash-s-picked" : ""));
         const head = element("div", "aceflash-s-head");
+        if (selecting) head.appendChild(mark(row, [], true));
         head.appendChild(element("span", "aceflash-s-when", when(born(row))));
         head.appendChild(element("span", "aceflash-s-did", what(row)));
         const word = noted(row);
@@ -447,6 +513,7 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
         box.appendChild(head);
         box.appendChild(picture(row));
         box.addEventListener("click", () => {
+            if (selecting) return boxes.get(row.key).box.click();
             if (struckTwice(row)) return;
             pick(row);
         });
@@ -455,6 +522,13 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
 
     function draw() {
         listBox.replaceChildren();
+        boxes.clear();
+        help.textContent = selecting
+            ? "Select edits individually or a whole song with all its edits. Changing the search clears the selection."
+            : service ? "Choose an acemusic recording for a retake or cover." : HELD;
+        find.disabled = busy;
+        listBox.inert = busy;
+        close.disabled = busy;
         const wanted = find.value.trim().toLowerCase();
         const shown = rows.filter((row) => matches(row, wanted));
         if (!rows.length) {
@@ -463,12 +537,14 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
             listBox.appendChild(element("div", "aceflash-s-empty", NO_MATCH));
         }
         open.disabled = !openable(shown.find(row => row.key === picked));
+        const visible = new Set(shown);
         for (const line of families(rows)) {
-            const kids = shown.includes(line.head) ? line.kids : line.kids.filter(row => shown.includes(row));
-            if (!shown.includes(line.head) && !kids.length) continue;
+            const matched = visible.has(line.head);
+            const kids = matched && !selecting ? line.kids : line.kids.filter(row => visible.has(row));
+            if (!matched && !kids.length) continue;
             const group = element("div", "aceflash-s-family");
-            group.appendChild(headRow(line, kids, Boolean(wanted)));
-            if (kids.length && (wanted || unfolded === line.id)) {
+            group.appendChild(headRow(line, kids, Boolean(wanted), matched));
+            if (kids.length && (selecting || wanted || unfolded === line.id)) {
                 const under = element("div", "aceflash-s-kids");
                 under.title = FOLDED;
                 for (const row of kids) under.appendChild(kidRow(row));
@@ -477,6 +553,7 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
             listBox.appendChild(group);
         }
         paintKeep();
+        paintSelection();
         tell(shown);
         if (writing) {
             const box = listBox.querySelector(".aceflash-s-notebox");
@@ -519,22 +596,32 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
                 + " made of it" : "") + "?"
             : "Delete this edit?";
         const said = (whole ? row.style || "no style given" : what(row)) + "\n\n" + DROP_WHAT;
-        if (!(await confirmed(said, { title: asked, ok: "Delete", danger: true }))) return;
+        await eraseRows(whole ? [row, ...line.kids] : [row], asked, said);
+    }
+
+    async function eraseRows(items, title, message) {
+        if (busy || !items.length) return;
+        const ids = items.map(item => item.key);
+        const total = size(items.reduce((sum, row) => sum + row.size, 0));
+        const detail = items.length + (items.length === 1 ? " recording" : " recordings") + DOT + total;
+        if (!(await confirmed(detail + "\n\n" + message, { title, ok: "Delete", danger: true }))) return;
         busy = true;
         draw();
-        let gone = [];
         let failed = "";
+        const before = rows;
         try {
-            if (whole ? line?.id === rows.find(s => s.key === player.dataset.key)?.root
-                      : row.key === player.dataset.key) player.pause();
-            const updated = await request("delete", row.key, {family: Boolean(whole)});
-            const left = new Set(updated.songs.map(s => s.id));
-            gone = rows.filter(s => !left.has(s.key)).map(s => s.key);
+            if (ids.includes(player.dataset.key)) player.pause();
+            display(await request("delete_many", null, {ids}));
+            selecting = false;
         } catch (error) {
-            failed = "The song could not be deleted: " + (error?.message || error);
+            failed = "Delete failed: " + (error?.message || error);
+            await load();
         }
+        checked.clear();
+        const left = new Set(rows.map(s => s.key));
+        const gone = before.filter(s => !left.has(s.key)).map(s => s.key);
         busy = false;
-        await load();
+        if (!rows.length) selecting = false;
         if (failed) trouble = failed;
         if (gone.includes(picked)) picked = "";
         if (gone.includes(mine)) mine = "";
@@ -543,13 +630,17 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
         draw();
     }
 
+    function display(updated) {
+        keeping = updated;
+        rows = keeping.songs.map(s => ({
+            ...s, key:s.id, root:s.family, used:s.created, voice:s.vocals, style:s.caption || s.origin,
+        }));
+        trouble = "";
+    }
+
     async function load() {
         try {
-            keeping = await request("list");
-            rows = keeping.songs.map(s => ({
-                ...s, key:s.id, root:s.family, used:s.created, voice:s.vocals, style:s.caption || s.origin,
-            }));
-            trouble = "";
+            display(await request("list"));
         } catch (error) {
             trouble = error.message;
         }
@@ -572,11 +663,25 @@ export function openSongs(node, chosen, joined, onPick, onDrop, service = false)
         busy = false;
         draw();
     });
-    find.addEventListener("input", draw);
+    select.onclick = toggleSelection;
+    all.onclick = () => {
+        const keys = [...boxes].filter(([, entry]) => !entry.box.disabled).map(([key]) => key);
+        if (checked.size === keys.length) checked.clear();
+        else for (const key of keys) checked.add(key);
+        paintSelection();
+    };
+    remove.onclick = () => eraseRows(rows.filter(row => checked.has(row.key)),
+        "Delete selected recordings?", DROP_WHAT);
+    find.addEventListener("input", () => {
+        checked.clear();
+        draw();
+    });
     find.addEventListener("keydown", (event) => {
         if (event.key === "Enter") take();
     });
     made.handle.onEscape = () => {
+        if (busy) return;
+        if (selecting) return toggleSelection();
         if (!writing) {
             made.close();
             return;
@@ -608,7 +713,8 @@ const STYLE = `
 .aceflash-s-find { box-sizing: border-box; width: 100%; font: inherit; font-size: 13px;
     padding: 5px 8px; border-radius: 6px; color: var(--input-text, #ddd);
     background: var(--comfy-input-bg, #2b2b2b); border: 1px solid var(--border-color, #4e4e4e); }
-.aceflash-s-keep { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.aceflash-s-keep { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.aceflash-s-check { flex: 0 0 auto; margin: 0; cursor: pointer; accent-color: #3B7DD8; }
 .aceflash-s-keeplabel { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 .aceflash-s-keeplabel input { accent-color: #3B7DD8; margin: 0; }
 .aceflash-s-keep .aceflash-s-dim { flex: 1 1 auto; min-width: 0; }
@@ -621,6 +727,8 @@ const STYLE = `
 .aceflash-s-picked { border-color: #3B7DD8; background: rgba(59, 125, 216, 0.24);
     box-shadow: inset 4px 0 0 #3B7DD8; }
 .aceflash-s-picked:hover { background: rgba(59, 125, 216, 0.3); }
+.aceflash-s-row:has(.aceflash-s-check:checked), .aceflash-s-kid:has(.aceflash-s-check:checked) {
+    background: rgba(59, 125, 216, 0.16); border-color: #3B7DD8; }
 .aceflash-s-barred { opacity: 0.6; }
 .aceflash-s-kids { display: flex; flex-direction: column; gap: 3px;
     margin: 0 0 2px 22px; border-left: 1px solid var(--border-color, #4e4e4e); padding-left: 8px; }
@@ -676,5 +784,6 @@ const STYLE = `
 .aceflash-songs button.aceflash-s-icon { font-size: 11px; line-height: 1; padding: 2px 6px;
     border-radius: 4px; background: transparent; }
 .aceflash-songs button.aceflash-s-bin:hover { background: #7A2F27; border-color: #E06C4E; color: #fff; }
+.aceflash-songs button.aceflash-s-delete:not(:disabled) { color: #fff; background: #923D33; border-color: #E06C4E; }
 .aceflash-songs button[disabled] { opacity: 0.45; cursor: not-allowed; }
 `;

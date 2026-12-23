@@ -17,6 +17,9 @@ export const SNAPS = [
     { name: "Eighth notes", quarters: 0.5 },
     { name: "Sixteenth notes", quarters: 0.25 },
     { name: "Thirty-second notes", quarters: 0.125 },
+    { name: "Eighth triplets", quarters: 1 / 3 },
+    { name: "Sixteenth triplets", quarters: 1 / 6 },
+    { name: "Swing 2:1", quarters: 1 / 3 },
 ];
 
 export const SECTION_NAMES = [
@@ -127,12 +130,26 @@ export function snapChoices(perQuarter) {
         .filter((snap) => Number.isInteger(snap.ticks) && snap.ticks >= 1);
 }
 
-export function snapTo(tick, step) {
-    return Math.round(tick / step) * step;
+export function snapTo(tick, step, swing = false) {
+    if (!swing) return Math.round(tick / step) * step;
+    const left = snapDown(tick, step, true);
+    const right = left + snapSpan(left, step, true);
+    return tick - left < right - tick ? left : right;
 }
 
-export function snapDown(tick, step) {
-    return Math.floor(tick / step) * step;
+export function snapDown(tick, step, swing = false) {
+    const cell = Math.floor(tick / step);
+    return step * (swing && (cell % 3 + 3) % 3 === 1 ? cell - 1 : cell);
+}
+
+export function snapSpan(start, step, swing) {
+    return swing && start % (3 * step) === 0 ? 2 * step : step;
+}
+
+export function snapMove(start, delta, step, swing) {
+    if (!swing) return snapTo(delta, step);
+    const anchor = snapTo(start, step, true);
+    return snapTo(anchor + delta, step, true) - anchor;
 }
 
 export function modifiersOf(event) {
@@ -733,7 +750,20 @@ export function clipOf(model, sheet, ids, starts) {
     for (const part of PARTS) {
         clipped[part] = notes[part].map((n) => ({ at: n.start - origin, length: n.length, pitch: n.pitch }));
     }
-    return { origin, span: after - origin, notes: clipped, chords };
+    return { first, origin, unit: sheet.unit, span: after - origin, notes: clipped, chords };
+}
+
+export function clipOnGrid(clip, unit) {
+    if (clip.unit === unit) return clip;
+    const scale = (ticks) => ticks * unit / clip.unit;
+    const notes = {};
+    for (const part of PARTS) {
+        notes[part] = clip.notes[part].map((n) => ({ ...n, at: scale(n.at), length: scale(n.length) }));
+        if (notes[part].some((n) => !Number.isInteger(n.at) || !Number.isInteger(n.length))) return null;
+    }
+    const chords = clip.chords.map((c) => ({ ...c, at: scale(c.at), end: scale(c.end) }));
+    if (chords.some((c) => !Number.isInteger(c.at) || !Number.isInteger(c.end))) return null;
+    return { ...clip, unit, notes, chords, first: scale(clip.first), origin: scale(clip.origin), span: scale(clip.span) };
 }
 
 export function clipReach(clip, routes, withChords) {
@@ -915,12 +945,43 @@ function isMusicLine(line) {
     return body.endsWith("|") && !/^(%|[A-Za-z]:)/.test(body);
 }
 
+function tripletBar(bar) {
+    const parts = bar.match(/"[^"]*"|\[K:[^\]]+\]|[=^_]*[A-Ga-gz][,']*\d*-?|\s+|./g) || [];
+    let result = "", group = "", ticks = 0, count = 0;
+    for (const token of parts) {
+        const note = /^([=^_]*[A-Ga-gz][,']*)(\d*)(-?)$/.exec(token);
+        if (!note) {
+            if (count) group += token;
+            else result += token;
+            continue;
+        }
+        const units = Number(note[2] || 1);
+        if (!count && units % 3 === 0) {
+            result += note[1] + (units * 2 / 3) + note[3];
+            continue;
+        }
+        group += token;
+        count++;
+        ticks += units;
+        if (ticks % 3 === 0) {
+            result += "(3:2:" + count + group + " ";
+            group = "";
+            count = ticks = 0;
+        }
+    }
+    return result + group;
+}
+
 export function forNotation(abc) {
-    return String(abc ?? "").split(/\r?\n/).map((line) => {
+    const text = String(abc ?? "");
+    const unit = Number(/^L:1\/(\d+)\s*$/m.exec(text)?.[1]);
+    const thirds = unit > 0 && unit % 48 === 0;
+    return text.split(/\r?\n/).map((line) => {
+        if (thirds && line.startsWith("L:")) return "L:1/" + (unit * 2 / 3);
         if (!isMusicLine(line)) return line;
         const pieces = line.trim().slice(0, -1).split("|").flatMap((piece) => {
             const rest = FULL_REST_RE.exec(piece);
-            return rest ? Array(Number(rest[1] || 1)).fill("Z") : [piece];
+            return rest ? Array(Number(rest[1] || 1)).fill("Z") : [thirds ? tripletBar(piece) : piece];
         });
         return pieces.join("|") + "|";
     }).join("\n");

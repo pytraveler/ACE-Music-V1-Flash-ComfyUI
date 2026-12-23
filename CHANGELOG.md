@@ -1,5 +1,15 @@
 # Changes
 
+## 0.11.0 - 2026-12-23
+
+- **Edit score** can save sheet music as PNG, with a page selector for long scores. The piano roll now offers eighth and sixteenth triplets and **Swing 2:1**. Exact triplets and 2:1 swing keep their timing on MIDI import and export.
+- **Audio Enhancer** adds **compare_ab**. Set **compare_start** in seconds to hear the same passage before and after filtering at matched loudness. The **audio** output still carries the full track. Workflow **14 - Audio enhancer** now has both players.
+- **Edit Track** adds **Loop start** and **Loop end**. Replay up to eight seconds around either edge of the last rendered edit and switch between the original and the takes while listening.
+- **Saved songs** can delete several takes at once. Click **Select**, mark recordings and check the count and audio size before confirming. A new search clears the selection. Hidden takes stay safe.
+- **Service** adds **retake_duration** for **retake audio**. Use acemusic 0.3.4+ and a source made with **abc** off to change the total length, including the opening you keep. **0** preserves the previous behavior. See workflow **7 - Stream with acemusic**.
+
+Restart ComfyUI and refresh the browser after updating. No new Python dependencies.
+
 ## 0.10.0 - 2026-12-22
 
 - Fixed an intermittent Windows error when parallel FLAC and MP3 exports tried to claim the same take number.

@@ -108,14 +108,76 @@ def filtered(wave, rate, strength, model, hiss, vocal, report):
     return torch.from_numpy(np.ascontiguousarray(data.T)).to(wave.device)
 
 
+def loudness(samples, rate):
+    """K-weighted, gated loudness for one mono or stereo excerpt, in LUFS.
+
+    Use 400 ms windows at 100 ms intervals. For shorter clips take the
+    available samples as a single window. Silence has no matching gain.
+    """
+    import numpy as np
+    from scipy.signal import lfilter
+
+    k = np.tan(np.pi * 1681.974450955533 / rate)
+    v = 10 ** (3.999843853973347 / 20)
+    mid = v ** 0.4996667741545416 * k / 0.7071752369554196
+    q = k / 0.7071752369554196
+    high = lfilter([v + mid + k*k, 2 * (k*k - v), v - mid + k*k],
+                   [1 + q + k*k, 2 * (k*k - 1), 1 - q + k*k], samples)
+    k = np.tan(np.pi * 38.13547087602444 / rate)
+    q = k / 0.5003270373238773
+    weighted = lfilter([1, -2, 1], [1 + q + k*k, 2 * (k*k - 1), 1 - q + k*k], high)
+    power = np.sum(weighted * weighted, axis=0)
+    size = min(len(power), round(rate * 0.4))
+    blocks = np.lib.stride_tricks.sliding_window_view(power, size)[::round(rate * 0.1)].mean(axis=1)
+    active = blocks[blocks > 10 ** ((-70 + 0.691) / 10)]
+    if not active.size:
+        return None
+    return -0.691 + 10 * np.log10(active[active >= active.mean() / 10].mean())
+
+
+def comparison(audio, output, start):
+    """A then B for each take. Match with one gain per stereo clip and shared peak headroom."""
+    import numpy as np
+    import torch
+
+    rate = audio["sample_rate"]
+    length = audio["waveform"].shape[-1]
+    size = min(length, 8 * rate)
+    offset = min(max(0, round(start * rate)), length - size)
+    gap = rate // 2
+    clips = []
+    for data in (audio, output):
+        clip = data["waveform"][..., offset:offset + size].detach().cpu().float().numpy().copy()
+        fade = min(rate // 200, size // 4)
+        if fade:
+            ramp = np.linspace(0, 1, fade, dtype=np.float32)
+            clip[..., :fade] *= ramp
+            clip[..., -fade:] *= ramp[::-1]
+        clips.append(clip)
+    for original, processed in zip(*clips):
+        before, after = loudness(original, rate), loudness(processed, rate)
+        if before is not None and after is not None:
+            target = min(before, after)
+            original *= 10 ** ((target - before) / 20)
+            processed *= 10 ** ((target - after) / 20)
+        gain = 0.95 / max(0.95, float(np.max(np.abs(original))), float(np.max(np.abs(processed))))
+        original *= gain
+        processed *= gain
+    silence = np.zeros((*clips[0].shape[:-1], gap), dtype=np.float32)
+    return {"sample_rate": rate, "waveform": torch.from_numpy(np.concatenate((clips[0], silence, clips[1]), axis=-1))}
+
+
 class AudioEnhancer:
     CATEGORY = CATEGORY
     FUNCTION = "enhance"
-    RETURN_TYPES = ("AUDIO",)
-    RETURN_NAMES = ("audio",)
+    RETURN_TYPES = ("AUDIO", "AUDIO")
+    RETURN_NAMES = ("audio", "compare_ab")
+    OUTPUT_TOOLTIPS = ("Full filtered audio for Save Song.",
+                       "Level-matched preview. Original first, half a second of silence, then filtered.")
     DESCRIPTION = (
         "Experimental reduction of metallic noise in ACE Music Flash audio. Connect between Generate Song "
-        "and Save Song. Compare with the original. Strong filtering may soften consonants and cymbals."
+        "and Save Song. Send compare_ab to Preview Audio to hear the original followed by the filtered excerpt "
+        "at matched loudness. Strong filtering may soften consonants and cymbals."
     )
 
     @classmethod
@@ -133,17 +195,20 @@ class AudioEnhancer:
                 "options": (OPTIONS_TYPE, {"tooltip": "Hissyfilter uses device and download from Options."}),
                 "vocals": ("AUDIO", {"tooltip": "Optional Vocals Only output from this same mix. Guides extra "
                                       "noise reduction when strength is above zero. May soften high frequencies."}),
+                "compare_start": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 86400.0, "step": 0.1, "tooltip":
+                    "Start in seconds for compare_ab only. Preview up to eight seconds twice. "
+                    "Near the end, use the last eight seconds."}),
             },
             "hidden": {"unique_id": "UNIQUE_ID"},
         }
 
-    def enhance(self, audio, strength=0.7, hissyfilter=0.0, options=None, vocals=None, unique_id=None):
+    def enhance(self, audio, strength=0.7, hissyfilter=0.0, options=None, vocals=None, unique_id=None, compare_start=0.0):
         import torch
 
         if not (0 <= strength <= 1 and 0 <= hissyfilter <= 1):
             raise ValueError("Filter strengths must be between 0 and 1.")
-        if not strength and not hissyfilter:
-            return (audio,)
+        if not 0 <= compare_start <= 86400:
+            raise ValueError("Choose a comparison start between 0 and 86400 seconds.")
         wave = audio["waveform"]
         rate = audio["sample_rate"]
         if wave.ndim != 3 or wave.shape[1] not in (1, 2) or not wave.numel() or not wave.is_floating_point():
@@ -155,6 +220,8 @@ class AudioEnhancer:
             raise ValueError("Connect vocals from the same mix with identical dimensions and sample rate.")
         if not torch.isfinite(wave).all() or (guide is not None and not torch.isfinite(guide).all()):
             raise ValueError("Cannot filter non-finite audio.")
+        if not strength and not hissyfilter:
+            return audio, comparison(audio, audio, compare_start)
         progress = NodeProgress(unique_id, title="ACE Flash Audio Enhancer")
         check()
         with torch.inference_mode():
@@ -170,4 +237,5 @@ class AudioEnhancer:
                 items.append(filtered(item, rate, strength, model, hissyfilter, vocal, report))
             result = torch.stack(items)
         progress.finish("Audio ready")
-        return (dict(audio, waveform=result),)
+        output = dict(audio, waveform=result)
+        return output, comparison(audio, output, compare_start)

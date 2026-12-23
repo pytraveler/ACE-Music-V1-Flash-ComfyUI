@@ -5,11 +5,11 @@ from __future__ import annotations
 import re
 from fractions import Fraction
 
+from .sheetsage.abc_rebuild import split_units
 from .vendor.yue2_music import abc_tools
 
 LETTERS = "CDEFGAB"
 MARKS = {-2: "__", -1: "_", 0: "=", 1: "^", 2: "^^"}
-LENGTHS = tuple(sorted(abc_tools.DURATIONS, reverse=True))
 FULL_REST = re.compile(r"\s*Z([2-4])?\s*")
 PARTS = {"Vocal": "sung", "Ins": "instrumental"}
 
@@ -64,17 +64,11 @@ UNIT_LINE = 3
 """Where ``L:1/<n>`` sits, fixed by the dialect like the tempo line above."""
 
 FINEST = 32
-"""The shortest note length a score is rewritten at.
-
-A grid step of the piano roll is one L: unit, and the dialect writes a length as
-a whole number of them, so a thirty-second note exists in the roll only if the
-score is written on thirty-seconds. The roll offers no finer grid, and a score
-written finer would only be longer to read.
-"""
+"""Finest straight grid. Thirds of a sixteenth or thirty-second use 48 or 96."""
 
 UNIT_ASKED = (
-    "A score can be rewritten on a note length of 1/{finest} at the most, and only "
-    "on a power of two; 1/{unit} is not one."
+    "Use a straight grid up to 1/{finest} or a triplet grid up to 1/96 at the most. "
+    "The new grid must divide every old step exactly. Cannot use 1/{unit}."
 )
 
 GROUP_BARS = 4
@@ -392,7 +386,7 @@ def _refine(text: str, unit: int) -> str:
                            for note in inside}
                 in_bar = {tick: chord for tick, chord in chords.items()
                           if start <= tick < start + length} if name == "Vocal" else {}
-                written.append(_bar_text(start, length, inside, in_bar, keys[number], spelled))
+                written.append(_bar_text(start, length, inside, in_bar, keys[number], spelled, unit))
                 number += 1
             out.append(_squeezed(written) + ending)
     if not lines[-1].endswith(("\n", "\r")):
@@ -429,7 +423,7 @@ def _wanted_unit(sheet, current: int):
     unit = sheet["unit"]
     if not _whole(unit) or unit <= current:
         return None
-    if unit > FINEST or unit & (unit - 1):
+    if unit not in (8, 16, FINEST, 48, 96) or unit % current:
         raise ValueError(UNIT_ASKED.format(unit=unit, finest=FINEST))
     return unit
 
@@ -723,21 +717,11 @@ def _pitch_text(letter: str, written: int) -> str:
     return letter + "," * (5 - octave)
 
 
-def _lengths(units: int):
-    """A length in L: units as the native lengths that add up to it, longest first."""
-    out = []
-    while units:
-        take = next(length for length in LENGTHS if length <= units)
-        out.append(take)
-        units -= take
-    return out
-
-
 def _digits(units: int) -> str:
     return "" if units == 1 else str(units)
 
 
-def _bar_text(start, length, notes, chords, key, spelled) -> str:
+def _bar_text(start, length, notes, chords, key, spelled, unit) -> str:
     """One bar of one part, written from its sounding notes and its chords.
 
     The bar is cut wherever a note starts or ends or a chord starts, and each
@@ -764,7 +748,7 @@ def _bar_text(start, length, notes, chords, key, spelled) -> str:
         if left in chords:
             out.append('"' + chords[left] + '"')
         note = next((n for n in notes if n[0] <= left < n[0] + n[1]), None)
-        pieces = _lengths(right - left)
+        pieces = split_units(right - left, unit)
         if note is None:
             out.extend("z" + _digits(units) for units in pieces)
             continue
@@ -892,7 +876,7 @@ def write(text: str, sheet) -> dict:
                 in_bar = {tick: chord for tick, chord in chord_at.items()
                           if start <= tick < start + length} if name == "Vocal" else {}
                 written.append(_bar_text(start, length, _inside(notes[name], start, length),
-                                         in_bar, base["bars"][number]["key"], spelled))
+                                         in_bar, base["bars"][number]["key"], spelled, base["unit"]))
             replaced.setdefault(piece["line"], {})[piece["place"]] = "|".join(written)
 
     for index, places in replaced.items():

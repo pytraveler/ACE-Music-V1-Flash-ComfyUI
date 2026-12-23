@@ -10,9 +10,10 @@ filled out to a whole bar. A file that states no meter is in 4/4.
 
 The grid. A score is written on equal steps inside each beat. A file written
 in a sequencer sits on a grid of its own: the score takes sixteenths when
-every note starts and ends on one, and thirty-seconds when nine note edges in
-ten lie on one, so a stray thirty-second is kept; a file played in by hand, on
-neither, is rounded to sixteenths. The steps in a beat follow from the grid
+every note starts and ends on one. Exact thirty-seconds, triplets and swung
+pairs are preserved, including mixed grids. For looser playing at least nine
+edges in ten must fit thirty-seconds, otherwise we round to sixteenths.
+The steps in a beat follow from the grid
 and the longest beat among the file's meters, so no beat gets a coarser one.
 A note shorter than one step is held for one.
 
@@ -76,8 +77,7 @@ STRUCK = (
     "time, so the top note of each chord was kept."
 )
 PLAYED_IN = (
-    "The notes of the file do not sit on a grid of sixteenths or thirty-seconds -- it was probably played in "
-    "by hand -- so they were rounded to the nearest sixteenth."
+    "The notes do not fit a straight or triplet grid. They were rounded to the nearest sixteenth."
 )
 CHORDS_GUESSED = (
     "The chord symbols were guessed from what the file's parts play together: a harmony to follow, not a "
@@ -140,11 +140,12 @@ def beats(song: smf.Song, end: int) -> list:
 
 
 def grid_of(notes: list, division: int) -> int:
-    """16 or 32: sixteenths when every edge lies on one, thirty-seconds when nine in ten do, else sixteenths."""
+    """Prefer the coarsest exact grid before treating edge offsets as loose playing."""
     edges = [tick for note in notes for tick in (note.start, note.end)]
-    if all((tick / Fraction(division, 4)).denominator == 1 for tick in edges):
-        return 16
-    if sum(1 for tick in edges if (tick / Fraction(division, 8)).denominator == 1) >= ON_GRID * len(edges):
+    for grid in (16, 32, 48, 96):
+        if all(tick * (grid // 4) % division == 0 for tick in edges):
+            return grid
+    if sum(tick * 8 % division == 0 for tick in edges) >= ON_GRID * len(edges):
         return 32
     return 16
 
@@ -314,8 +315,13 @@ def convert(song: smf.Song, mode: str = "melody", vocal="auto", instrument="auto
     lines = [(chosen["voice"], VOICE_WINDOW, "voice")]
     if chosen["instrument"] is not None:
         lines.append((chosen["instrument"], INSTRUMENT_WINDOW, "instrument"))
-    grid = grid_of([note for part, _window, _name in lines for note in part.notes], song.division)
-    subbeats = max(1, grid // min(row[3] for row in rows))
+    grid_notes = [note for part, _window, _name in lines for note in part.notes]
+    written = tracks.chords_part(found) if mode == "full" else None
+    grid = grid_of(grid_notes, song.division)
+    if written is not None:
+        combined = grid_of(grid_notes + list(written.notes), song.division)
+        grid = math.lcm(grid, combined)
+    subbeats = grid // math.gcd(grid, min(row[3] for row in rows))
     points = points_of(rows, subbeats)
     last = rows[-1][0]
     length = seconds_at(song, last)
@@ -360,7 +366,6 @@ def convert(song: smf.Song, mode: str = "melody", vocal="auto", instrument="auto
         signature = abc_rebuild.KEY_SIGNATURES[key_starts[0][1]]
         tonic = (7 * signature) % 12
         scale = {(tonic + step) % 12 for step in (0, 2, 4, 5, 7, 9, 11)}
-        written = tracks.chords_part(found)
         if written is not None:
             held = []
             for note in written.notes:

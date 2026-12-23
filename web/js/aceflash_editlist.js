@@ -204,6 +204,32 @@ export function renderedSpan(item, edits) {
     return [shift(item.start), shift(item.end)];
 }
 
+export function seamLoop(song, take, report, edited, edge) {
+    const item = take?.operations?.at(-1);
+    if (!Number.isFinite(item?.start) || !Number.isFinite(item.end)) return null;
+    const total = (edited ? take : song).seconds;
+    if (!(total > 0)) return null;
+    let span = [item.start, item.end];
+    if (item.op === "continue") {
+        span = [song.seconds, song.seconds];
+    } else if (item.op === "break") {
+        span = [item.start, item.start + (edited ? take.seconds - song.seconds : 0)];
+    } else if (item.op === "move" && edited) {
+        const target = song.bars[item.before - 1]?.[0] ?? song.seconds;
+        const length = item.end - item.start;
+        const start = target > item.end ? target - length : target;
+        span = [start, start + length];
+    } else if (item.op === "words" && Number.isFinite(report?.word_start)
+               && report.word_end > report.word_start) {
+        span = [report.word_start, report.word_end];
+    } else if (edited) {
+        span = renderedSpan(item, take.operations);
+    }
+    const anchor = Math.max(0, Math.min(total, span[edge]));
+    const from = Math.max(0, Math.min(total - 8, anchor - 4));
+    return {edge, anchor, from, to:Math.min(total, from + 8)};
+}
+
 export function remainingEdits(edits, done, rate) {
     const pending = edits.slice(done.length);
     const cuts = done.filter(e => e.op === "cut");

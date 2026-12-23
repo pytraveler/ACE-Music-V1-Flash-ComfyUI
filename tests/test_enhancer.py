@@ -116,3 +116,40 @@ def test_cancel_before_load(monkeypatch):
     monkeypatch.setattr(enhancer, "translate_interrupt", lambda: None)
     with pytest.raises(InterruptedError):
         enhancer.AudioEnhancer().enhance(dict(waveform=torch.ones(1, 1, 16), sample_rate=48000), hissyfilter=1)
+
+
+@pytest.mark.parametrize("rate", [8000, 44100, 48000])
+def test_comparison_matches_each_pair_without_changing_the_output(monkeypatch, rate):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("scipy")
+    t = torch.arange(rate * 10) / rate
+    wave = torch.sin(t * 440 * 6.2831853) * .6
+    wave[:rate * 2] = 0
+    stereo = torch.stack([wave, wave * .5])
+    source = torch.stack([stereo, stereo * .2])
+    before = source.clone()
+    audio = dict(waveform=source, sample_rate=rate)
+    monkeypatch.setattr(enhancer, "filtered", lambda item, *args: item * (2 if item.abs().max() > .5 else .5))
+    full, ab = enhancer.AudioEnhancer().enhance(audio, compare_start=999)
+    assert torch.equal(before, source)
+    assert torch.equal(full["waveform"][0], source[0] * 2)
+    assert torch.equal(full["waveform"][1], source[1] * .5)
+    assert ab["sample_rate"] == rate
+    a, pause, b = ab["waveform"].split([rate * 8, rate // 2, rate * 8], dim=-1)
+    assert not pause.count_nonzero() and a[0, 0, rate // 10:rate].abs().max() > .55
+    torch.testing.assert_close(a, b)
+    torch.testing.assert_close(a[:, 1], a[:, 0] * .5)
+
+
+def test_comparison_silence_and_shared_headroom():
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("scipy")
+    wave = torch.zeros(2, 1, 4000)
+    wave[0, 0, 2000] = 2.
+    audio = dict(waveform=wave, sample_rate=48000)
+    full, ab = enhancer.AudioEnhancer().enhance(audio, 0, 0)
+    assert full is audio and wave.max() == 2.
+    assert ab["waveform"].abs().max().item() == pytest.approx(.95)
+    assert not ab["waveform"][1].count_nonzero()
+    with pytest.raises(ValueError, match="comparison"):
+        enhancer.AudioEnhancer().enhance(audio, 0, 0, compare_start=float("nan"))

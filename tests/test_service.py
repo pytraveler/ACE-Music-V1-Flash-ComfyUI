@@ -163,6 +163,56 @@ def test_source_and_fork(local, monkeypatch, mode):
         assert cl.calls[1] == (f"sessions/{SID}/retake", dict(seed=42, **body))
 
 
+@pytest.mark.parametrize("target", [12., 48.])
+def test_audio_duration_replaces_source_limit_only_on_request(local, monkeypatch, target):
+    source = dict(id=SID, status="complete", options=dict(abc=False, duration=30, max_duration=30))
+    monkeypatch.setattr(songs, "read", lambda *a, **k: dict(
+        origin="acemusic", seconds=30, info=dict(session_id=SID)))
+    client = Client(source, dict(id=CHILD))
+    result, parent = s.start(client, "retake audio", "", "", 60, 42, "", SID * 2, 8, True, target, "0.3.4")
+    assert parent == SID and result["id"] == CHILD
+    assert client.calls[-1] == (f"sessions/{SID}/retake",
+                                dict(seed=42, seconds=8, duration=target, max_duration=target))
+    assert source["options"]["duration"] == 30
+    assert list(s.Service.INPUT_TYPES()["optional"]) == ["song_key", "score_abc", "retake_duration"]
+    assert s.Service.INPUT_TYPES()["optional"]["retake_duration"][1]["default"] == 0
+
+
+@pytest.mark.parametrize("target,version,abc,reason", [
+    (-1, "0.3.4", False, "retake_duration"), (8, "0.3.4", False, "retake_duration"),
+    (601, "0.3.4", False, "retake_duration"), (float("nan"), "0.3.4", False, "retake_duration"),
+    (20, "v0.3.3", False, "0.3.4"), (20, "0.3.4", True, "abc off"),
+])
+def test_retake_duration_rejected_before_branch(local, monkeypatch, target, version, abc, reason):
+    monkeypatch.setattr(songs, "read", lambda *a, **k: dict(
+        origin="acemusic", seconds=30, info=dict(session_id=SID)))
+    client = Client(dict(id=SID, status="complete", options={"abc": abc}))
+    with pytest.raises(ValueError, match=reason):
+        s.start(client, "retake audio", "", "", 30, 42, "", SID * 2, 8, False, target, version)
+    assert client.calls == [(f"sessions/{SID}", None)]
+
+
+@pytest.mark.parametrize("accepted", [False, True])
+def test_retake_reports_requested_and_actual_duration(local, monkeypatch, accepted):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("torch")
+    source = songs.save(np.zeros((2, 9600), dtype="<f4"), s.RATE,
+                        dict(session_id=SID), "acemusic", timeline=([], []))
+    opts = dict(seed=42, steps=15, caption="Piano", duration=.32 if accepted else .2)
+    page = complete(9600)
+    page["events"].insert(0, dict(seq=1, event="fork", source=SID, seconds=.08))
+    client = Client(dict(id=SID, status="complete", options={"abc": False}),
+                    dict(id=CHILD, options=opts), dict(status="running"), page, wav(9600))
+    client.ready = lambda node: dict(version="0.3.4")
+    monkeypatch.setattr(s, "Client", lambda: client)
+    result = s.Service().render("retake audio", "", "", 30, 42, seconds=.09,
+                                song_key=source, retake_duration=.32)["result"]
+    info = json.loads(result[1])
+    assert info["requested_retake_duration"] == .32 and info["duration"] == .2
+    assert info["fork"]["seconds"] == .08 and bool(info["warnings"]) != accepted
+    assert songs.read(result[3], False)["info"]["requested_retake_duration"] == .32
+
+
 def test_import_is_not_a_session(local, monkeypatch):
     monkeypatch.setattr(songs, "read", lambda *a, **k: dict(origin="Edit Track", info=dict(session_id=SID)))
     with pytest.raises(ValueError, match="Local edits"):

@@ -418,6 +418,8 @@ def register() -> None:
                 songs.update(key, note=body["note"])
             elif action == "delete":
                 songs.update(key, family=body.get("family") is True)
+            elif action == "delete_many":
+                songs.delete_many(body.get("ids"))
             elif action == "clear":
                 with songs.LOCK:
                     songs.SOUNDS.clear()
